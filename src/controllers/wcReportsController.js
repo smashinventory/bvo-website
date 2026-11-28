@@ -247,7 +247,10 @@ function resolveWindow(query, firstDate, lastDate) {
   }
 
   const days = Math.max(7, Math.min(3650, parseInt(rawDays, 10) || DEFAULT_WINDOW));
-  const from = clamp(shiftDays(lastDate, days));
+  /* days - 1, because BETWEEN is inclusive at BOTH ends. Shifting by the full
+     count makes "last 60 days" span 61, which the page then prints as "61
+     days observed" directly under a button labelled 60 — found live, 2026-11-28. */
+  const from = clamp(shiftDays(lastDate, days - 1));
   /* The label carries the resolved dates, not just the preset. A 365-day
      window on a 200-day archive is 200 days of data, and saying only "last
      365 days" invites the reader to divide by the wrong denominator. */

@@ -1240,6 +1240,19 @@ section('10. VALIDITY GATE — recovery from a catalogue step change');
              'the first time someone screenshots the card on its own.');
       }
 
+      /* 14g. BETWEEN is inclusive at both ends, so a preset must shift by
+         days - 1. Shipped wrong on 2026-11-28: "Last 60 days" rendered
+         "61 days observed" immediately below the button saying 60. Nothing
+         errored, the number was simply one more than the label promised. */
+      if (/shiftDays\(lastDate, days - 1\)/.test(wc)) {
+        pass('presets shift by days - 1 (BETWEEN is inclusive at both ends)');
+      } else {
+        fail('a preset window spans one day more than its label',
+             'BETWEEN includes both endpoints, so shiftDays(lastDate, days) ' +
+             'makes "last 60 days" cover 61. The page prints the observed-day ' +
+             'count right under the button, so the two openly disagree.');
+      }
+
       /* 14e. Links elsewhere must carry the window, or clicking a scope
          silently resets the reader to the default mid-analysis. */
       if (/href="\?scope=<%= k %>&<%= _winQS\(\) %>"/.test(wv)) {

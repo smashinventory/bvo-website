@@ -418,6 +418,11 @@ mutate "exclusion built but not bound into WP" "$CTRL" \
 mutate "windowed cards stop stating their window" "$VIEW" \
   's/<p class="adm-label jmv-winnote"><%= winNote\(\) %><\/p>//g'
 
+# 15g. The inclusive-BETWEEN correction removed, so every preset covers one
+#      day more than its own label claims.
+mutate "preset window off by one (inclusive BETWEEN)" "$CTRL" \
+  's/shiftDays\(lastDate, days - 1\)/shiftDays(lastDate, days)/'
+
 # 15e. Scope links drop the window, resetting the reader to the default
 #      mid-analysis without a word.
 mutate "scope links drop the active window" "$VIEW" \
