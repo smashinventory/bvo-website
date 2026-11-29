@@ -1,3 +1,43 @@
+-- ╔══════════════════════════════════════════════════════════════════════╗
+-- ║  ⛔ DO NOT RUN. THIS MIGRATION IS WRONG. Held 2026-11-28.            ║
+-- ╚══════════════════════════════════════════════════════════════════════╝
+--
+-- It was written from the 2022 JM Etail spreadsheet in the repo, because
+-- the phpMyAdmin session kept dropping and the live split could not be
+-- read. A dry run against the real data on 2026-11-28 showed the shape is
+-- nothing like the 2022 file:
+--
+--   WHAT THIS FILE ASSUMES        WHAT IS ACTUALLY THERE (172 rows)
+--   155 consoles                   66  Sample        $10 each   <- biggest
+--                                  28  Console       $719-1,922
+--                                  23  OTHER, unmatched  $724-1,485
+--                                  22  Drawer Unit   $599-1,144
+--                                  21  Wall Bracket  $172-807
+--                                   5  Stainless base
+--                                   4  Accessory
+--                                   2  Storage
+--                                   1  named "Vanity"  $1,308
+--
+-- Run as written it would type 28 consoles correctly and silently leave
+-- 144 products untouched, while the commit message claimed 172 were fixed.
+--
+-- THE REAL LEAD IS THE SAMPLES. 66 ten-dollar chips with no product_type,
+-- when the importer already has sample mapping — and a word-order bug in
+-- exactly that mapping ('Sample - Wood' vs 'Wood Sample') is already
+-- documented in importJamesMartinFeed.js as having mis-filed 66 samples
+-- once before. Same number. Look there first.
+--
+-- NOT YET ANSWERED, and each needs one query against live data:
+--   1. why 66 samples are untyped when CATEGORY_TYPE_MAP covers samples
+--   2. what the 23 "OTHER" rows at $724-1,485 actually are
+--   3. whether the 1 row named "Vanity" at $1,308 is a real vanity that
+--      the importer's vanity branch missed
+--
+-- The importer change in 4aba71e is unaffected and safe: it only types
+-- genuine console rows on future imports. Only this backfill is wrong.
+--
+-- Fix it or delete it. Do not run it.
+--
 -- ════════════════════════════════════════════════════════════════════════
 -- 033_type_sellable_consoles.sql
 --
