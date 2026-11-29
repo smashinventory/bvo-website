@@ -317,9 +317,16 @@ const img = (product_id, url, is_primary = 1) => ({ product_id, url, is_primary 
     const a = await buildWith([row({ long_desc: null, short_desc: 'Short one.' })], [img(1, 'https://x/a.jpg')]);
     const b = await buildWith([row({ long_desc: null, short_desc: null })], [img(1, 'https://x/a.jpg')]);
     ok('short_desc is used when long_desc is empty', a.items[0].description === 'Short one.');
+    /* Asserts the RULE, not a literal. This hard-coded 'Good Vanity 60"'
+       until 2026-11-29, when titles started being built rather than copied
+       (src/utils/feedTitle.js) and the fallback correctly became the BUILT
+       title — so the gate failed on a change that was right. A test pinned
+       to a value the code is allowed to change is a test that cries wolf;
+       the rule is "description falls back to whatever the title is". */
     ok('the title is the last resort, never an empty description',
-       b.items[0].description === 'Good Vanity 60"',
-       'an empty description is a disapproval, the title is not');
+       b.items[0].description === b.items[0].title && !!b.items[0].title,
+       `expected the description to equal the title, got ` +
+       `${JSON.stringify(b.items[0].description)} vs ${JSON.stringify(b.items[0].title)}`);
   }
 
   /* ═══ 4. NO ITEM MAY POINT AT A URL THAT REDIRECTS OFF-DOMAIN ═════

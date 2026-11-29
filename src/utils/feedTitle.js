@@ -17,15 +17,18 @@
    sources are consistent that feed and page should agree on the facts, and
    they still do: every word here comes from a column, nothing is invented.
 
-   ⚠️ IT IS AN EXPERIMENT, NOT A CERTAINTY. Google does not publish ranking
-   factors for free listings. The guidance behind this file — front-load
-   brand and type, use the indexed space, no promotional language — is the
-   consistent core of several agency sources, but the eye-catching numbers
-   in those posts ("3-5x impressions", "150 indexed / 70 displayed") are
-   vendor claims this project could not verify against Google's own
-   documentation. So TITLE_CATEGORIES below limits the rewrite to a test
-   group, and the rest of the catalogue is the control. Widen it on
-   evidence, not on faith.
+   ⚠️ NOT A CERTAINTY. Google does not publish ranking factors for free
+   listings. The guidance behind this file — front-load brand and type, use
+   the indexed space, no promotional language — is the consistent core of
+   several agency sources, but the eye-catching numbers in those posts
+   ("3-5x impressions", "150 indexed / 70 displayed") are vendor claims
+   this project could not verify against Google's own documentation.
+
+   It applies to the WHOLE CATALOGUE. There is no held-back group: see the
+   note on TITLE_CATEGORIES below for why a product split would have
+   measured the catalogue rather than the titles. The measurement is
+   before/after on total impressions, read over WC's national seasonal
+   index, which controls for the two confounds that actually exist here.
    ═══════════════════════════════════════════════════════════════════════════ */
 'use strict';
 
