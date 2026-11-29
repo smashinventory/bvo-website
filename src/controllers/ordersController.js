@@ -92,64 +92,20 @@ exports.documentUploadMiddleware = _docUpload.single('doc_file');
 /* ── Helpers ──────────────────────────────────────────────────── */
 
 /** Compute RAG status for an order based on timing and current state */
-function computeRag(order, vendorPo, shipment, openReturn) {
-  const now      = Date.now();
-  const created  = new Date(order.created_at).getTime();
-  const hoursOld = (now - created) / 36e5;
+/* THE RAG RULE NOW LIVES IN src/utils/orderRag.js.
 
-  /* ⚠️ RETURNS ARE TESTED BEFORE THE TERMINAL CHECK, AND THE ORDER MATTERS.
-     An open return lands on a DELIVERED order almost by definition — that
-     is when a customer discovers a problem. Putting the terminal check
-     first would make every return invisible the moment it mattered most. */
-  if (openReturn && openReturn.status === 'requested' &&
-      (now - new Date(openReturn.requested_at).getTime()) > 24 * 36e5) return 'red';
+   Moved 2026-11-28 as a provable no-op (14,000 generated cases, zero
+   differences) so that gate_orders_visibility.js can CALL it. Requiring
+   this controller pulls in config/database, which exits the process when
+   DB_PASS is absent, so the gate's last section — the one that exists
+   because computeRag ignored order.status while looking perfectly correct
+   — died at the require and never ran. OPEN_ITEMS #407.
 
-  /* ⚠️ A DECIDED ORDER IS NOT WORK, AND THIS FUNCTION USED TO IGNORE STATUS
-     ENTIRELY.
-
-     computeRag read the vendor PO, the shipment and the return, and never
-     once looked at order.status. The very next rule — no vendor PO after
-     four hours — is unconditional, so a DELIVERED order with no PO stayed
-     red forever, and so did every CANCELLED one. On 2026-10-22 the owner's
-     board read "6 Need Attention" across nine orders, of which two were
-     cancelled and one delivered and paid. Nothing he did to an order could
-     clear it, because nothing he did was an input.
-
-     Compounded by the JM email PO path being retired (task #369): while
-     nothing can create a vendor_purchase_orders row at all, EVERY order
-     goes red four hours after it is placed. The strip was reporting a dead
-     integration, not a workload — and a board that is always red is a
-     board nobody reads, which is how the stranded orders stayed unnoticed.
-
-     'shipped' and 'in_transit' are deliberately NOT here. Those are in
-     flight: the tracking and ETA rules below are exactly the attention
-     they still need. */
-  if (TERMINAL_ORDER_STATUSES.includes(order.status)) return 'green';
-
-  if (!vendorPo && hoursOld > 4) return 'red';
-  if (vendorPo && vendorPo.status === 'sent' &&
-      (now - new Date(vendorPo.sent_at).getTime()) > 5 * 24 * 36e5) return 'red';
-  if (shipment && shipment.status === 'in_transit' && shipment.estimated_delivery) {
-    const eta = new Date(shipment.estimated_delivery).getTime();
-    if (now > eta + 3 * 24 * 36e5) return 'red';
-    if (shipment.last_tracking_scan &&
-        (now - new Date(shipment.last_tracking_scan).getTime()) > 3 * 24 * 36e5) return 'red';
-  }
-  if (shipment && shipment.status === 'exception') return 'red';
-
-  // Yellow conditions
-  if (vendorPo && vendorPo.status === 'sent' &&
-      (now - new Date(vendorPo.sent_at).getTime()) > 2 * 24 * 36e5) return 'yellow';
-  if (!vendorPo && hoursOld > 2) return 'yellow';
-  if (shipment && shipment.status === 'in_transit' && shipment.estimated_delivery) {
-    const eta = new Date(shipment.estimated_delivery).getTime();
-    if (now > eta + 1 * 24 * 36e5) return 'yellow';
-  }
-  if (openReturn && ['requested','approved','in_transit'].includes(openReturn.status)) return 'yellow';
-
-  // Green
-  return 'green';
-}
+   The reasoning that used to sit on the function moved with it. Read it
+   there before changing the rule; it records why returns are tested
+   before the terminal check and why 'shipped' and 'in_transit' are
+   deliberately not terminal. */
+const { computeRag } = require('../utils/orderRag');
 
 /** Log an event to order_events */
 async function logEvent(conn, orderId, eventType, fromStatus, toStatus, actor, notes) {

@@ -155,13 +155,54 @@ check(/if \(!isAbandonedStatus\(o\.status\)\) ragCounts\[o\.rag\]\+\+/.test(CTRL
   'abandoned rows are listed but excluded from the RAG counts',
   'computeRag scores an abandoned cart RED (no vendor PO, no shipment). Counting them makes "Need Attention" meaningless, people stop reading it, and the blindness returns by another route.');
 
-console.log('\n6. A decided order is not work — the RAG rule reads status');
+console.log('\n6. The RAG rule stays reachable without credentials');
+
+/* ⚠️ THE PROPERTY THAT MAKES SECTION 7 POSSIBLE, CHECKED RATHER THAN HOPED.
+   Section 7 can only CALL computeRag if orderRag.js stays free of database
+   imports. One `require('../config/database')` added there for convenience
+   — and config/database calls process.exit(1) with no DB_PASS — puts this
+   gate straight back to dying two thirds of the way through, with the
+   output above still looking like a pass. That is OPEN_ITEMS #407 and it
+   went unnoticed long enough to be filed as its own item.
+
+   Checked as SOURCE TEXT, not by trying the require: by the time a require
+   fails here the process is already gone and there is nothing left to
+   report. */
+{
+  const ragSrc = fs.readFileSync(path.join(ROOT, 'src/utils/orderRag.js'), 'utf8');
+  const code   = ragSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const reqs   = [...code.matchAll(/require\(['"]([^'"]+)['"]\)/g)].map(m => m[1]);
+  check(!reqs.some(r => /config\/database|mysql|bvoPool/.test(r)),
+    'orderRag.js imports no database handle',
+    `it requires: ${reqs.join(', ') || 'nothing'}. A DB import here calls ` +
+    'process.exit(1) without DB_PASS and kills this gate mid-run.');
+  check(reqs.length <= 1,
+    'orderRag.js has at most one dependency (the status config)',
+    `it requires ${reqs.length}: ${reqs.join(', ')}. The RAG rule is pure — ` +
+    'if it needs data, the caller fetches it and passes it in.');
+}
+
+console.log('\n7. A decided order is not work — the RAG rule reads status');
 
 /* ⚠️ EXECUTED, NOT READ. computeRag ignored order.status completely until
    2026-10-22 and no amount of reading it showed that: the code was correct
    -looking and returned a wrong colour. Calling it with a delivered order
    is the only thing that reveals it. Rule 14 is why it is exported. */
-const { __computeRag: rag } = require(path.join(ROOT, 'src/controllers/ordersController.js'));
+/* ⚠️ REQUIRED FROM src/utils/orderRag.js, NOT FROM THE CONTROLLER, AND THAT
+   IS THE WHOLE OF OPEN_ITEMS #407.
+
+   This line used to be require('src/controllers/ordersController.js'). That
+   pulls in config/database, which calls process.exit(1) when DB_PASS is
+   absent — so on any machine without credentials the gate DIED HERE and
+   sections 1-5 were all anyone ever saw. The section this killed is the
+   most important one in the file: computeRag ignored order.status
+   completely while looking entirely correct, and calling it is the only
+   thing that reveals that.
+
+   A gate that cannot run is not gating, and one that dies two thirds of
+   the way through is worse than one that refuses to start, because the
+   output above it looks like a pass. */
+const { computeRag: rag } = require(path.join(ROOT, 'src/utils/orderRag.js'));
 const hoursAgo = h => new Date(Date.now() - h * 36e5).toISOString();
 const ord = (status, h) => ({ status, created_at: hoursAgo(h) });
 
