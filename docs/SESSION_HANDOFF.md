@@ -275,9 +275,16 @@ pressure.
 
 ## 9. Elsewhere in the project (not this scope)
 
-- `#365` `/collections/sale` is absent from the sitemap — it is a virtual
-  collection and `sitemapController` selects from `categories`.
-- `#366` resubmit the sitemap in GSC after the Deals page deploy.
+- ~~`#365` `/collections/sale` is absent from the sitemap~~ **DONE in
+  `682a6fa`, verified live 2026-11-28** — line 128 of the published
+  `sitemap.xml`. It had been fixed and left open on this list; checked
+  against the live file rather than the code before closing. The entry is
+  conditional on something qualifying (an empty Deals page is a thin page)
+  and shares `src/config/saleRule.js` with the page itself, so the
+  predicate cannot drift between the two.
+- `#366` resubmit the sitemap in GSC after the Deals page deploy. **STILL
+  OPEN and now the only thing standing between Google and the Deals page.**
+  Nothing in code can do this; it is a button in Search Console.
 - `#367` `on_sale` clean paths — verify whether the filter works, then
   decide the fate of the four indexed URLs.
 - `#344` verify the JM import and the Site Analytics tile.
