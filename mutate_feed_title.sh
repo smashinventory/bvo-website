@@ -26,7 +26,15 @@ mutate "brand prefix dropped" "s/  return \/vanit\/i\.test\(n\) \? short : b;/  
 # 2. The conditional inverted — every vanity title stutters again.
 mutate "Vanities kept when the title already says it" "s/\/vanit\/i\.test\(n\) \? short : b/b/g"
 # 3. Abbreviated to JMV, the option considered and rejected.
-mutate "brand abbreviated to JMV" "s/const short = b\.replace\(\/\\\\s\+Vanities\\\$\/i, ''\);/const short = 'JMV';/g"
+mutate "brand abbreviated to JMV" "s/const short = stem\.length >= MIN_BRAND_STEM \? stem : b;/const short = 'JMV';/g"
+
+# THE ER BUG ITSELF. Dropping the floor is what turned 'ER Vanities' into
+# 'ER' on every Ethan Roth product. Caught only by gate section 2b, which
+# exists because section 2 tested one brand and passed while this was wrong.
+mutate "brand stem floor removed (the ER Vanities bug)" "s/const short = stem\.length >= MIN_BRAND_STEM \? stem : b;/const short = stem;/g"
+
+# The opposite failure: a floor so high it disables the rule it guards.
+mutate "brand stem floor set absurdly high" "s/^const MIN_BRAND_STEM = 4;/const MIN_BRAND_STEM = 99;/m"
 # 4. The ONLY double-branding guard removed. Re-aimed 2026-11-29: the
 #    original targeted a full-brand check that turned out to be dead code —
 #    the short-form check below subsumed it, so deleting it changed nothing
