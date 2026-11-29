@@ -10,6 +10,7 @@ const offerClaim = require('../services/offerClaim');
 const pendingBundle = require('../services/pendingBundle');
 /* Fresh consent lifts an unsubscribe block at Brevo. */
 const consentUnblock = require('../services/consentUnblock');
+const sessionIdentities = require('../utils/sessionIdentities');
 /* Read-only here. The account page LISTS addresses; the only writer is
    checkout, via CustomerAddress.record. */
 const CustomerAddress  = require('../models/CustomerAddress');
@@ -107,36 +108,35 @@ without the code, and it expires shortly.</p>`,
    on a new session id is the entire point of regenerating (session
    fixation). Only anonymous, non-identifying state survives. */
 async function establishSession(req, customer, email) {
-  const carried = {
-    cart:          req.session.cart,
-    checkoutDraft: req.session.checkoutDraft,
-    checkoutOld:   req.session.checkoutOld,
-    /* ⚠️ WITHOUT THIS LINE EVERY OFFER CLAIM IS SILENTLY LOST.
-       regenerate() wipes the session to prevent fixation, and it runs
-       BETWEEN the visitor ticking the consent box on the deals page and
-       the code sign-in that would grant the tier. Anything not named here
-       does not survive. The failure is invisible: the account is created,
-       no discount is granted, and nothing errors. */
-    [offerClaim.PENDING_KEY]: req.session[offerClaim.PENDING_KEY],
-    /* ⚠️ WITHOUT THIS LINE THE BUNDLE IS SILENTLY LOST — the owner's
-       report, 2026-10-24: build a bundle signed out, press Save, verify by
-       code, land on the dashboard with nothing saved.
+  /* THE CARRY LIST NOW LIVES IN src/utils/sessionIdentities.js.
+     It used to be four hand-written ⚠️ entries here, one per thing that had
+     already been silently lost across regenerate() — the cart, then the
+     offer claim, then the bundle. Admin login regenerates too and had its
+     own (absent) list, so the same trap was open twice. One list, two
+     callers, and a gate that counts them. Read that file before adding a
+     key; it says what may never go on the list.
 
-       Identical mechanism to the offer claim above and to the cart before
-       it. regenerate() runs BETWEEN the Save press and the code sign-in
-       that would redeem the bundle. Anything not named here does not
-       survive, and the failure is invisible: the account is created, the
-       sign-in succeeds, and only the bundle is missing. */
-    [pendingBundle.PENDING_KEY]: req.session[pendingBundle.PENDING_KEY],
-  };
+     ⚠️ ADMIN_KEYS ARE DELIBERATELY NOT CARRIED HERE, AND THIS IS THE ONE
+     PLACE IN #377 THAT STAYS BROKEN ON PURPOSE. Signing in as a customer
+     still signs you out of admin. That is the mid-QA annoyance the owner
+     reported, and it is the price of a real protection:
 
-  await new Promise((resolve, reject) =>
-    req.session.regenerate(err => err ? reject(err) : resolve())
-  );
+       A SHARED MACHINE. Admin signs in and walks away. Somebody else
+       later signs in as a customer on the same browser. TODAY their
+       sign-in wipes the stale admin flag. Carry it across and they
+       silently inherit admin instead.
 
-  for (const [k, v] of Object.entries(carried)) {
-    if (v !== undefined) req.session[k] = v;
-  }
+     SESSION_HANDOFF.md §8 recorded this as a standing instruction —
+     "do not fix this by adding isAdmin to a carry-across list" — and a
+     2026-11-28 attempt to do exactly that was backed out on finding it.
+     The proper fix is two separate session cookies, which is its own
+     scope. Note that the reverse direction is NOT symmetrical and IS
+     fixed: admin login carries the customer identity, because holding a
+     customer session is not a privilege over an admin who already has
+     the browser. */
+  await sessionIdentities.regenerateKeeping(req.session, [
+    ...sessionIdentities.ANON_KEYS,
+  ]);
 
   req.session.customerId = customer.id;
   req.session.customer   = {
@@ -897,7 +897,11 @@ exports.logout = async (req, res) => {
        already cleared the cookie by this point. */
     console.error('[account.logout] device revoke failed:', err && err.message);
   }
-  req.session.destroy(() => res.redirect('/'));
+  /* Signs the CUSTOMER out. If an admin session is also live in this
+     browser it survives; if not, this destroys the session exactly as it
+     always did. See sessionIdentities.signOutIdentity. */
+  await sessionIdentities.signOutIdentity(req.session, 'customer');
+  res.redirect('/');
 };
 
 /* ── POST /account/newsletter ───────────────────────────────────── */

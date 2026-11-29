@@ -3,6 +3,7 @@
 const crypto         = require('crypto');
 const REV_COUNTED = require('../config/revenue').predicates('').IS_COUNTED;
 const bcrypt         = require('bcryptjs');
+const sessionIdentities = require('../utils/sessionIdentities');
 const { bvoPool }   = require('../config/database');
 const Product        = require('../models/Product');
 const Category       = require('../models/Category');
@@ -332,12 +333,24 @@ exports.login = async (req, res) => {
        lock the owner out on their next single typo, an hour later. */
     _clearFailures(_ipKey);
 
-    // Regenerate session ID to prevent session fixation
-    req.session.regenerate((err) => {
-      if (err) {
-        console.error('[admin/login] session.regenerate error:', err);
-        return res.redirect('/admin/login');
-      }
+    /* Regenerate session ID to prevent session fixation — CARRYING the
+       customer identity and the anonymous state across.
+
+       Until 2026-11-28 this was a bare regenerate(), which wiped the
+       customer session AND THE CART of whoever's browser this is
+       (OPEN_ITEMS #377). Invisible: no error, you simply find the
+       storefront signed out and the basket empty after logging into
+       admin. accountController's sign-in had the mirror-image bug.
+
+       The list lives in src/utils/sessionIdentities.js — read it before
+       adding a key. The session id still changes, so the fixation
+       defence this call exists for is unchanged. */
+    sessionIdentities
+      .regenerateKeeping(req.session, [
+        ...sessionIdentities.ANON_KEYS,
+        ...sessionIdentities.CUSTOMER_KEYS,
+      ])
+      .then(() => {
       req.session.isAdmin = true;
 
       /* ⚠️ THE AUDIT TRAIL'S ACTOR. Read in 17 places across
@@ -360,7 +373,11 @@ exports.login = async (req, res) => {
       req.session.adminUser = validUser;
 
       res.redirect('/admin');
-    });
+      })
+      .catch((err) => {
+        console.error('[admin/login] session.regenerate error:', err);
+        res.redirect('/admin/login');
+      });
     return;
   }
 
@@ -384,10 +401,14 @@ exports.login = async (req, res) => {
 };
 
 /* POST /admin/logout */
-exports.logout = (req, res) => {
-  // Destroy the entire session (not just the isAdmin flag) so the session ID
-  // can't be reused after logout.
-  req.session.destroy(() => res.redirect('/admin/login'));
+exports.logout = async (req, res) => {
+  /* Drops the ADMIN identity only. When no customer session is present in
+     this browser this destroys the whole session exactly as it always did,
+     so the ordinary case is unchanged; when one IS present it survives,
+     along with the cart. Either way the session id is replaced, so the old
+     one cannot be reused — which is what the destroy() here was for. */
+  await sessionIdentities.signOutIdentity(req.session, 'admin');
+  res.redirect('/admin/login');
 };
 
 /* ════════════════════════════════════════════════════════════════
