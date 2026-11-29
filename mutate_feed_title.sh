@@ -35,8 +35,10 @@ mutate "brand abbreviated to JMV" "s/const short = b\.replace\(\/\\\\s\+Vanities
 mutate "double-branding guard removed" "s/  if \(n\.toLowerCase\(\)\.startsWith\(short\.toLowerCase\(\)\)\) return '';//g"
 # 5. A promotional word added — policy violation, invites Google to rewrite.
 mutate "promotional word introduced" "s/  title = appendIfRoom\(title, r\.material\);/  title = appendIfRoom(title, 'Best Deal');/g"
-# 6. The control group abolished — nothing left to measure against.
-mutate "rewrite applied to every category" "s/^const TITLE_CATEGORIES = \[1\];/const TITLE_CATEGORIES = [1,2,4,6,7,10];/m"
+# 6. Narrowed back to one category. Re-aimed 2026-11-29: this used to assert
+#    the opposite, when the design still had a bogus 78/22 "control". Now the
+#    failure is silently excluding 22% of the catalogue from the fix.
+mutate "narrowed back to a single category" "s/^const TITLE_CATEGORIES = null;/const TITLE_CATEGORIES = [1];/m"
 # 7. The length cap removed.
 mutate "150-char cap removed" "s/  if \(title\.length > MAX_TITLE\) \{/  if (false) {/g"
 # 8. The already-present check removed — attributes repeat.

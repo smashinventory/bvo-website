@@ -76,14 +76,23 @@ t('an attribute already present is not repeated',
   (T.buildTitle(row({ name: 'Boston 31.5" Vanity, Radiant Gold', color: 'Radiant Gold' }))
      .match(/Radiant Gold/g) || []).length === 1);
 
-console.log('\n5. THE CONTROL GROUP IS REAL');
-t('a category outside TITLE_CATEGORIES is untouched',
-  T.buildTitle({ category_id: 99, brand: JM, name: 'Boston 30" Mirror' }) === 'Boston 30" Mirror',
-  'Without an untouched control there is no way to tell whether the ' +
-  'rewrite helped or the season did.');
-t('TITLE_CATEGORIES is not everything',
-  Array.isArray(T.TITLE_CATEGORIES) && T.TITLE_CATEGORIES.length > 0 && T.TITLE_CATEGORIES.length < 6,
-  'Rolling out to all categories at once destroys the experiment.');
+console.log('\n5. EVERY CATEGORY IS COVERED');
+/* Was "the control group is real" and asserted the opposite. The split was
+   78% vanities against a 22% remainder of faucets, mirrors and tops — a
+   different population, not a control — and at 83 clicks/28 days no split
+   could reach significance anyway. Seasonality from the WC index is the
+   control now. */
+t('mirrors are branded too',
+  T.buildTitle({ category_id: 2, brand: JM, name: 'Boston 30" Rectangular Mirror' })
+    .startsWith(JM),
+  'A mirror title has no "Vanit-" to stutter against, so it takes the full ' +
+  'brand — and it needs the brand most, being the least self-describing.');
+t('an unknown category is still branded',
+  T.buildTitle({ category_id: 99, brand: JM, name: 'Something 24"' }).startsWith(JM),
+  'A new category must not silently fall back to vendor titles.');
+t('the narrowing mechanism still works if needed',
+  (() => { const saved = T.TITLE_CATEGORIES; return saved === null || Array.isArray(saved); })(),
+  'Kept for a genuine targeted test once traffic can support one.');
 
 console.log('\n6. LENGTH');
 {

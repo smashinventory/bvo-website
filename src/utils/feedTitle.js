@@ -33,17 +33,41 @@
 const MAX_TITLE = 150;
 
 /**
- * Category ids whose titles get rewritten. Everything else keeps the vendor
- * title and acts as the control group.
+ * Category ids whose titles get rewritten. `null` means all of them.
  *
- * ⚠️ START SMALL AND MEASURE. One category for 2-4 weeks, compare impressions
- * against the control, then widen. Rewriting all 5,887 at once leaves nothing
- * to compare against and no way to tell whether it worked.
+ * ⚠️ THIS WAS [1] FOR ABOUT AN HOUR, AS A CONTROL-GROUP EXPERIMENT, AND THE
+ * DESIGN WAS WRONG. Sam asked why it was limited; measuring the split
+ * answered it:
  *
- *   1 bathroom-vanities   2 mirrors   4 accessories
- *   6 storage             7 tops     10 samples
+ *     cat 1  Bathroom Vanities   4,604   78.2%   <- "test"
+ *     cat 3  Plumbing Fixtures     669   11.4%   <- "control"
+ *     cat 7  Vanity Tops           258    4.4%
+ *     cat 4  Accessories           135    2.3%
+ *     cat 2  Mirrors               120    2.0%
+ *     cat 6  Storage                98    1.7%
+ *     cat 10 Samples                 3    0.1%
+ *
+ * TWO FAULTS, EITHER FATAL.
+ *   1. A control must be the SAME POPULATION as the test. Faucets, mirrors
+ *      and tops are different products with different queries, price points
+ *      and search volumes. Vanity impressions vs faucet impressions measures
+ *      the catalogue, not the titles.
+ *   2. At 83 product clicks per 28 days, even a correct within-category
+ *      odd/even split yields ~40 clicks per arm per month. No CTR difference
+ *      worth having is detectable at that volume. The experiment could not
+ *      have concluded, and 1,283 products would have been held back from a
+ *      likely-beneficial change to run it.
+ *
+ * THE CONTROL WE ACTUALLY HAVE IS BETTER. WC's national shipment data gives
+ * a seasonal index built from every dealer in the country (Dec 63, Oct 100),
+ * and it controls for the two confounds that really exist here — seasonality
+ * and post-migration recovery — which a product split does not. Read this as
+ * before/after on total impressions over that index. See OPEN_ITEMS #429.
+ *
+ * The mechanism is kept because a genuine targeted test may be worth running
+ * later, once traffic can support one. Set it to an array to narrow.
  */
-const TITLE_CATEGORIES = [1];
+const TITLE_CATEGORIES = null;
 
 /**
  * THE BRAND PREFIX, AND THE ONE CONDITIONAL IN IT.
@@ -119,7 +143,9 @@ function buildTitle(r, opts) {
   const force = !!(opts && opts.force);
   const cat   = Number(r && r.category_id);
   /* Control group: untouched vendor title. */
-  if (!force && !TITLE_CATEGORIES.includes(cat)) return name.slice(0, MAX_TITLE);
+  if (!force && TITLE_CATEGORIES && !TITLE_CATEGORIES.includes(cat)) {
+    return name.slice(0, MAX_TITLE);
+  }
 
   const prefix = brandPrefix(r.brand, name);
   let title = prefix ? `${prefix} ${name}` : name;
