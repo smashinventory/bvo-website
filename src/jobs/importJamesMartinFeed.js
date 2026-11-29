@@ -301,7 +301,22 @@ async function upsertProduct(conn, data) {
       color                 = VALUES(color),
       color_family          = VALUES(color_family),
       width_in              = VALUES(width_in),
-      is_active             = VALUES(is_active),
+      /* ⚠️ A HAND-SET RETIREMENT MUST SURVIVE THE NIGHTLY RUN.
+         This was a bare VALUES(is_active) until 2026-11-29. JM's feed still
+         lists SKUs we have decided not to sell — 9 of them that day, all
+         priced, all "active" upstream, none with a photograph JM ever
+         published. Setting is_active = 0 by hand lasted until the next
+         import and then silently came back, with nothing logged.
+
+         excluded_destinations = 'all' is the per-SKU kill switch
+         (feedController reads it; the importer never writes it, which is
+         exactly why it survives). Treating it as authoritative here makes
+         one flag mean one thing: retired by us, in the feed and on the
+         storefront, permanently, until a human clears the column.
+
+         The feed still wins for every other SKU — a product JM discontinues
+         or unprices is still deactivated on the next run. */
+      is_active             = IF(excluded_destinations = 'all', 0, VALUES(is_active)),
       -- SEO: COALESCE preserves any admin-set value; fills NULL rows with auto-generated default
       meta_title            = COALESCE(meta_title, VALUES(meta_title)),
       meta_desc             = COALESCE(meta_desc,  VALUES(meta_desc)),
