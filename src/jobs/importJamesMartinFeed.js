@@ -677,6 +677,15 @@ const PRODUCT_TYPE_MAP = {
   'metal base':        4,
   'pull':              4,
   'shelf':             4,
+  // ── Sellable one-offs typed 2026-11-28 ────────────────────────────
+  // Each fell through to the default of 1 and then to a null product_type,
+  // so each was invisible in the grid, the filters and the Google feed.
+  // ⚠️ 'pedastal' IS JM'S SPELLING. Both forms are mapped on purpose: map
+  // only the correct one and these go dark again the day JM fixes it.
+  'pedastal':          1,
+  'pedestal':          1,
+  'storage etagere':   6,  // storage, not a vanity
+  'medicine cabinet':  2,  // a mirrored cabinet → Mirrors
   // ── Vanity Tops (7) ───────────────────────────────────────────────
   'top':               7,
   'backsplash':        7,
@@ -951,6 +960,12 @@ async function importFromWorkbook(wb, opts = {}) {
           // Countertop Unit → Storage category; product_type reflects what it IS
           'countertop unit': 'Countertop Unit',
           'top':             'Vanity Top',
+          // Sellable one-offs, 2026-11-28. See PRODUCT_TYPE_MAP above for
+          // why 'pedastal' (JM's spelling) is mapped alongside 'pedestal'.
+          'pedastal':        'Pedestal Sink',
+          'pedestal':        'Pedestal Sink',
+          'storage etagere': 'Storage Cabinet',
+          'medicine cabinet':'Medicine Cabinet',
         };
 
         // JM Product Type column — lowercased for CATEGORY_TYPE_MAP and product_type logic
@@ -982,9 +997,40 @@ async function importFromWorkbook(wb, opts = {}) {
             // Legacy older-feed format: Product Category='Vanity' (singular)
             if (sinkCount === 2)      productType = 'Double Sink Vanity With Top';
             else if (sinkCount === 1) productType = 'Single Sink Vanity With Top';
+          } else if (catLower === 'console' || productTypLower === 'console') {
+            /* CONSOLE VANITIES — TYPED 2026-11-28. Previously left null.
+               A console vanity is a complete vanity: cabinet, top and sink
+               on legs. It was untyped "grouped by model card later", and
+               the cost of that was recorded in models/Product.js as "~28
+               products" hidden from the grid.
+
+               ⚠️ THE REAL NUMBER WAS 172, AND IT COST FOUR THINGS, NOT ONE.
+               `product_type IS NOT NULL` gates findByCategory (the grid),
+               getProductTypesForCategory (the Product Type filter),
+               getAvailableWidths (the width facets) AND
+               feedController.buildItems (Google Shopping). So 172 priced
+               James Martin products — up to $1,922 — were absent from the
+               Merchant Center feed entirely. Google found 171 of them by
+               crawling the site instead, where they arrive with no
+               shipping weight and flag as broken. That is what the
+               "171 missing shipping_weight" issue actually was: not a
+               missing weight, a missing product_type.
+
+               Single/Double from the product NAME, exactly as the
+               cabinet-only branch above does, because JM sets
+               sink_count = 0 on console rows too. */
+            if (/double/i.test(nameLower)) productType = 'Double Sink Console';
+            else                            productType = 'Single Sink Console';
           }
-          // console / console base / floating console → productType stays null;
-          // grouped by model card later (Boston, Addison, Athena)
+          /* console base / floating console → productType STILL NULL, and
+             deliberately so. They are components, not vanities:
+               'Console Base'     — e.g. Boston 20" Stainless Steel base
+               'Floating Console' — e.g. Boston 15 1/4" WALL BRACKET
+             ⚠️ JM'S LABEL LIES ON THE SECOND ONE. "Floating Console" rows
+             are brackets. Typing them as any kind of console puts 42
+             brackets into the vanity grid, which is precisely the
+             Bellshire-drawer-unit problem that requireProductType was
+             added to stop. Owner's call, 2026-11-28: sellable SKUs only. */
 
         } else if (categoryId === 7) {
           // ── Vanity Tops — Stone vs Composite distinction ──────────────────
