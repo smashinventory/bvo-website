@@ -35,6 +35,9 @@
 /** Google truncates display around 70 chars but indexes the full field. */
 const MAX_TITLE = 150;
 
+/** Shortest string still usable as a brand on its own. See brandPrefix. */
+const MIN_BRAND_STEM = 4;
+
 /**
  * Category ids whose titles get rewritten. `null` means all of them.
  *
@@ -84,6 +87,27 @@ const TITLE_CATEGORIES = null;
  * Google reads the brand from the attribute regardless of the title, and
  * matching is token-based rather than exact-string.
  *
+ * ⚠️ THE SUFFIX STRIP IS NOT UNCONDITIONAL, AND THAT IS NOT PEDANTRY.
+ * Sam asked on 2026-11-29 whether other brands were considered. They had
+ * not been tested, and executing the function against all three found a
+ * live bug: the catalogue has THREE brands, and one of them is
+ * "ER Vanities" (BVO's name for Ethan Roth). Stripping its suffix left
+ *
+ *     ER Aspen 48" Single Sink Vanity, Oak, Grey
+ *
+ * "ER" is not a brand. It is two letters that match nothing a shopper
+ * types and nothing Google ties to the manufacturer, and it would have
+ * shipped on every ER product. "James Martin" survives the strip because
+ * what remains is still the brand; "ER" does not.
+ *
+ * So the strip requires the STEM to stand on its own, floored at
+ * MIN_BRAND_STEM characters. The floor is a heuristic, deliberately: there
+ * is no way to ask a string whether it is a recognizable brand. It is set
+ * where it separates a real name ("Foremost", 8) from an initialism
+ * ("ER", 2), and it fails SAFE — too low a floor ships gibberish, too high
+ * a one merely keeps a slightly longer title. If a future brand is both
+ * short and genuine, widen it then, with that brand in the gate.
+ *
  * NOT abbreviated to "JMV" (also considered). The abbreviation only helps a
  * reader who already knows the brand, and most Shopping impressions are
  * non-brand queries — "72 inch double vanity white marble" — where the
@@ -95,7 +119,9 @@ function brandPrefix(brand, name) {
   const b = String(brand || '').trim();
   const n = String(name || '');
   if (!b) return '';
-  const short = b.replace(/\s+Vanities$/i, '');
+  /* Shorten only when the stem is still a brand — see MIN_BRAND_STEM. */
+  const stem  = b.replace(/\s+Vanities$/i, '');
+  const short = stem.length >= MIN_BRAND_STEM ? stem : b;
   /* ALREADY BRANDED — the vendor did it for us. Do not double it.
      ONE CHECK, NOT TWO. This was written as two: full brand then short.
      mutate_feed_title.sh deleting the full-brand line changed nothing, which
@@ -169,4 +195,4 @@ function buildTitle(r, opts) {
   return title;
 }
 
-module.exports = { buildTitle, brandPrefix, TITLE_CATEGORIES, MAX_TITLE };
+module.exports = { buildTitle, brandPrefix, TITLE_CATEGORIES, MAX_TITLE, MIN_BRAND_STEM };

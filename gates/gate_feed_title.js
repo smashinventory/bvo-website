@@ -51,6 +51,52 @@ t('the short form is still "James Martin", not an abbreviation',
   'JMV was considered and rejected: it matches nothing and means nothing ' +
   'to a shopper on a non-brand query, which is most impressions.');
 
+console.log('\n2b. EVERY BRAND IN THE CATALOGUE, NOT JUST JAMES MARTIN');
+
+/* THIS SECTION EXISTS BECAUSE IT WAS MISSING. Section 2 tested the suffix
+   strip against James Martin only, so it passed while the rule was
+   silently wrong for a second brand. Sam asked on 2026-11-29 whether the
+   other brands had been considered; they had not been executed, and the
+   catalogue has three. Any new brand goes in the list below. */
+
+const JM_TITLE = T.buildTitle({ brand: 'James Martin Vanities',
+                                name: 'Brittany 72" Double Vanity' });
+const HB_TITLE = T.buildTitle({ brand: 'Huntington Brass',
+                                name: 'Joy Single Control Lavatory Faucet' });
+const ER_TITLE = T.buildTitle({ brand: 'ER Vanities',
+                                name: 'Aspen 48" Single Sink Vanity' });
+
+t('James Martin shortens to "James Martin"',
+  JM_TITLE.startsWith('James Martin Brittany'),
+  `got ${JSON.stringify(JM_TITLE)}`);
+
+t('Huntington Brass is untouched by the Vanities rule',
+  HB_TITLE.startsWith('Huntington Brass Joy'),
+  'The suffix rule must not reach a brand that has no such suffix. ' +
+  `got ${JSON.stringify(HB_TITLE)}`);
+
+t('ER Vanities is NOT shortened to "ER"',
+  /* NOT /^ER [A-Z]/ — that was the first attempt and it is wrong, because
+     the CORRECT title "ER Vanities Aspen..." matches it too. The claim is
+     that the brand arrives whole, so test exactly that. */
+  ER_TITLE.startsWith('ER Vanities Aspen'),
+  'THE BUG THIS SECTION WAS ADDED FOR. "ER" is two letters: it matches ' +
+  'nothing a shopper types and nothing Google ties to the manufacturer, ' +
+  'and it would have shipped on every Ethan Roth product. ' +
+  `got ${JSON.stringify(ER_TITLE)}`);
+
+t('a genuinely long stem is still shortened',
+  T.buildTitle({ brand: 'Foremost Vanities', name: 'Naples 36" Vanity' })
+    .startsWith('Foremost Naples'),
+  'The floor must not be so high that it disables the rule it guards. ' +
+  'A brand strictly longer than the floor still shortens.');
+
+t('the floor is the thing deciding it, not a brand allow-list',
+  T.MIN_BRAND_STEM > 2 && 'ER'.length < T.MIN_BRAND_STEM &&
+  'James Martin'.length >= T.MIN_BRAND_STEM,
+  'An allow-list of three brands would pass this gate and break on the ' +
+  'fourth. The rule has to be a property of the string.');
+
 console.log('\n3. NEVER DOUBLE THE BRAND');
 t('an already-branded vendor title is not re-prefixed',
   (T.buildTitle(row({ name: 'James Martin Vanities Brookfield 48" Vanity' })).match(/James Martin/g) || []).length === 1);
