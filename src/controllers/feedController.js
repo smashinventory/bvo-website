@@ -22,6 +22,7 @@
    ────────────────────────────────────────────────────────────────────────── */
 
 const gpc = require('../utils/googleProductCategory');
+const feedTitle = require('../utils/feedTitle');
 
 /* The pool is required LAZILY, inside the request path, not at module load.
    config/database refuses to load without DB_PASS — correct for the app,
@@ -109,7 +110,7 @@ function toGtin(raw) {
 async function buildItems(pool) {
   pool = pool || defaultPool();
   const [rows] = await pool.query(`
-    SELECT p.id, p.sku, p.slug, p.name, p.brand, p.upc, p.mpn,
+    SELECT p.id, p.sku, p.slug, p.name, p.brand, p.upc, p.mpn, p.category_id,
            p.price, p.compare_price, p.short_desc, p.long_desc,
            p.product_type, p.color, p.material, p.pattern,
            p.weight_lbs, p.total_ship_weight_lbs, p.vendor_group_id,
@@ -175,7 +176,13 @@ async function buildItems(pool) {
     const imgs = imagesBy.get(r.id) || [];
     if (!imgs.length) { skip('no https image'); continue; }
 
-    const title = plain(r.name);
+    /* TITLE — built, not copied. See src/utils/feedTitle.js for the rules
+       and the measurement that prompted them (0 of 5,887 titles began with
+       the brand). FEED ONLY: products.name, the product page and the
+       structured data are untouched, so this is reversible by deleting the
+       call, and the landing page still matches — every word comes from a
+       column. Limited to TITLE_CATEGORIES so the rest is a control group. */
+    const title = feedTitle.buildTitle(r);
     if (!title) { skip('no title'); continue; }
 
     const description = plain(r.long_desc) || plain(r.short_desc) || title;
