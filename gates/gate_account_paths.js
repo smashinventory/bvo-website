@@ -133,8 +133,16 @@ console.log('\n--- every account path is the same account path ---');
 console.log('\n--- checkout return hosts are exactly the live pair ---');
 {
   const co = fs.readFileSync(path.join(ROOT, 'src/controllers/checkoutController.js'), 'utf8');
-  const block = co.slice(co.indexOf('ALLOWED_RETURN_HOSTS'),
-                         co.indexOf('ALLOWED_RETURN_HOSTS') + 400);
+  /* Anchored on the DECLARATION, not the first mention of the name.
+     2026-11-30: the comment above returnOrigin started naming the constant
+     while explaining the apex-return bug, so indexOf('ALLOWED_RETURN_HOSTS')
+     began landing in prose and this slice never reached the Set literal —
+     both assertions below went red on correct code. A comment is allowed to
+     mention a constant; the gate has to find the thing itself. */
+  const DECL  = 'const ALLOWED_RETURN_HOSTS = new Set(';
+  const start = co.indexOf(DECL);
+  if (start === -1) throw new Error('ALLOWED_RETURN_HOSTS declaration not found — did it move?');
+  const block = co.slice(start, start + 400);
   ok('www host is allowed as a Stripe return origin',
      block.includes("'www.bathroomvanitiesoutlet.com'"));
   ok('apex host is allowed as a Stripe return origin',

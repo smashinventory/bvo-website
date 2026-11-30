@@ -50,6 +50,7 @@ line — add one to the top of that file, under its H1, then reindex.
 
 | Document | Purpose |
 |---|---|
+| `docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md` | Top 10 opportunities read off Search Console, GA4 and Clarity on 2026-11-29, ranked by consequence. Also records what is NOT a problem (Core Web Vitals, sitemaps, UI frustration) so it is not re-investigated. |
 | `docs/briefs/BVO_BRAND_ONBOARDING_PLAYBOOK.md` | Step-by-step playbook for adding a new brand to the catalogue. |
 | `docs/briefs/BVO_CHECKOUT_SPEC.md` | ⚠ NO DESCRIPTION — titled "BVO Checkout — Multi-Page Specification" |
 | `docs/briefs/BVO_COMMERCE_STACK_BRIEF.md` | The canonical record of how BVO takes money, what happens to an order between |

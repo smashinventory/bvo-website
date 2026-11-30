@@ -1,9 +1,66 @@
 # BVO Change Log Brief
 
 > The running log of every change, with dates and reasons. Search here first when asking when something broke.
-*Last updated: 2026-11-29*
+*Last updated: 2026-11-30*
 
 ---
+
+## Stripe return_url is always the canonical host — the "Unassigned" revenue bug
+**Date:** 2026-11-30
+**Changed:** `src/controllers/checkoutController.js` (`returnOrigin`),
+`gates/gate_account_paths.js` (slice anchor)
+**New:** `gates/gate_checkout_return_origin.js`, `mutate_return_origin.sh`
+
+- **Symptom**, GA4 28 days to 2026-11-28: the only key event and the entire
+  **$86.90** of revenue sat under channel **Unassigned**, while Organic
+  Search showed 305 engaged sessions at 67.54% engagement and **$0**.
+- **Cause, traced in code.** `returnOrigin()` echoed back whichever Host the
+  request carried, and `ALLOWED_RETURN_HOSTS` contains the apex as well as
+  www. A buyer who arrived on the apex got
+  `return_url = https://bathroomvanitiesoutlet.com/checkout/return?…`;
+  Stripe sent them there; `server.js:610` 301'd apex → www; they landed on
+  the canonical host with `document.referrer` set to **our own apex** — a
+  self-referral, which starts a new GA4 session. The purchase event is
+  queued at `/checkout/return` and flushed on the page *after* that
+  redirect, so every sale was credited to a session GA4 cannot classify.
+- **Why the old code was right once.** It derived the origin from the
+  request because the site was on the Hostinger temp domain and a
+  SITE_URL-built return URL went nowhere — that cost a real payment on
+  2026-09-25. Hostinger did a domain CHANGE on 2026-09-30; the temp host no
+  longer resolves and BVO is on its final URL. The condition is gone and the
+  workaround became the bug.
+- **The fix: normalise, don't prune.** `returnOrigin()` now always returns
+  `siteUrl.base()` — the same source `server.js:592` builds `CANONICAL_HOST`
+  from, so the URL handed to Stripe **cannot** be the one the canonical
+  redirect would 301. The allowlist stays, with both hosts, in a reduced
+  role: it no longer builds the URL (so the open-redirect concern it guarded
+  cannot arise at all) and only decides whether an unrecognised Host is
+  worth a log line. `req.protocol` is no longer read either.
+- **Why not just drop the apex from the allowlist.** `gate_account_paths.js`
+  asserts *"apex host is allowed as a Stripe return origin"* and
+  `gate_cutover_config.js:90` exempts bare hostnames from its literal-URL
+  rule **because** the allowlist has to name them. Pruning turns the first
+  red and invalidates the second's reasoning — and would log a false
+  "unrecognised Host" on every legitimate apex visit, burying a real forged
+  Host among them.
+- **I broke a gate and it caught me.** Adding `ALLOWED_RETURN_HOSTS` to the
+  new comment moved the first occurrence of that name into prose, and
+  `gate_account_paths.js` sliced on `indexOf('ALLOWED_RETURN_HOSTS')` — so
+  it stopped reaching the Set literal and went red on correct code. Both
+  gates now anchor on the **declaration**, and throw if it moves.
+- 13 gate assertions, 6 mutations, all caught. The gate **runs**
+  `returnOrigin()` against six Host headers rather than reading it — a regex
+  would have passed on the old code, which built a perfectly-formed URL on
+  the wrong host. One assertion moves `SITE_URL` and checks the origin
+  follows, because a hardcoded canonical host would otherwise pass by
+  coincidence.
+- ⚠️ **Not yet confirmed against the one real order.** The mechanism is
+  proven in code; whether *that* sale took the apex path is answerable from
+  the `return_url` on its Stripe session. Worth one look.
+- 📌 **Pre-existing and NOT fixed here:** `gate_cutover_config.js` is red on
+  `tradeController.js`, `cartRecovery.js`, `stockNotify.js` and
+  `unsubscribeToken.js`, all of which hardcode the host literal. Red before
+  this change, separate scope.
 
 ## Meta pixel delivered nothing for a month — CSP frame-src + form-action
 **Date:** 2026-11-29

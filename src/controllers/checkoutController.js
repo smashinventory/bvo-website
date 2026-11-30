@@ -229,27 +229,50 @@ function makeOrderNumber(insertId) {
        + `${String(insertId + 106).padStart(5, '0')}`;
 }
 
-/* Origin for Stripe's return_url.
+/* Origin for Stripe's return_url. ALWAYS THE CANONICAL HOST.
  *
- * NOT process.env.SITE_URL. That is the CANONICAL host — set to
- * https://www.bathroomvanitiesoutlet.com for sitemaps, canonical tags and
- * the redirect map. The site is still served from the Hostinger temp
- * domain until cutover, so a return_url built from SITE_URL sends the
- * buyer to a domain that does not resolve. The payment authorises, the
- * webhook fires, and the customer sits on a spinner forever — which is
- * exactly what happened on the first live test, 2026-09-25.
+ * ── WHAT THIS USED TO DO, AND WHY IT CHANGED, 2026-11-30 ──────────────
  *
- * Derived from the request instead, so it is correct on the temp domain
- * now and on the live domain after cutover with no env change.
+ * It used to echo back whichever Host the request carried, so long as that
+ * Host was in ALLOWED_RETURN_HOSTS. Both the www host and the apex are in
+ * that list, so a buyer whose request hit the APEX got
  *
- * `trust proxy` is set (server.js:31), so req.protocol reflects
- * X-Forwarded-Proto rather than always reading 'http' behind Hostinger's
- * proxy.
+ *     return_url = https://bathroomvanitiesoutlet.com/checkout/return?...
  *
- * The Host header is attacker-controllable, so it is checked against an
- * allowlist before being used to build a URL Stripe will redirect to.
- * A forged host would only ever redirect the attacker's own session, but
- * an open redirect on the checkout path is not worth leaving lying about.
+ * Stripe sent them there after payment, and server.js:610 301'd them apex
+ * → www. They landed on the canonical host with document.referrer set to
+ * our OWN apex — a self-referral, which starts a brand new GA4 session.
+ * The purchase event is queued below at /checkout/return and flushed on
+ * the page AFTER that redirect, so every sale was credited to a session
+ * that began at the Stripe return, with a source GA4 cannot classify.
+ *
+ * Symptom, 28 days to 2026-11-28: the only key event and the whole of the
+ * $86.90 revenue sat under channel "Unassigned", while Organic Search
+ * showed 305 engaged sessions and $0. See
+ * docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md item 5.
+ *
+ * ── WHY DERIVING FROM THE REQUEST WAS RIGHT ONCE, AND IS NOT NOW ──────
+ *
+ * The original reason was real: the site was served from the Hostinger
+ * temp domain, and a return_url built from SITE_URL sent the buyer to a
+ * domain that did not resolve — payment authorises, webhook fires,
+ * customer sits on a spinner forever. That happened on the first live
+ * test, 2026-09-25. But Hostinger performed a domain CHANGE on
+ * 2026-09-30 (see the note on the allowlist below): the temp hostname no
+ * longer resolves at all, and the site is on its final URL. The condition
+ * the workaround existed for is gone, and the workaround is now the bug.
+ *
+ * ── WHAT THE ALLOWLIST IS FOR NOW ─────────────────────────────────────
+ *
+ * The Host header is attacker-controllable. It is no longer used to build
+ * the URL at all, so the open-redirect concern it guarded against cannot
+ * arise — that is the security win, not a loss. The list is kept because
+ * BOTH of our hosts belong in it: an unrecognised Host is then worth a
+ * log line, and that line is not drowned out by every legitimate apex
+ * visit. gate_account_paths.js asserts both hosts stay listed.
+ *
+ * req.protocol is no longer read either: siteUrl.base() carries https.
+ * One fewer attacker-influenced input on the payment path.
  */
 /* The staging hostname slategrey-falcon-350174.hostingersite.com was removed
    on 2026-09-30. Hostinger performed a domain CHANGE, not an alias: the
@@ -265,13 +288,23 @@ const ALLOWED_RETURN_HOSTS = new Set([
 
 function returnOrigin(req) {
   const host = (req.get('host') || '').toLowerCase();
-  if (ALLOWED_RETURN_HOSTS.has(host)) return `${req.protocol}://${host}`;
-
-  console.warn('[checkout] unrecognised Host header:', host,
-    '— falling back to SITE_URL. Add it to ALLOWED_RETURN_HOSTS if legitimate.');
-  return (require('../utils/siteUrl').base())
-    .replace(/\/+$/, '');
+  if (!ALLOWED_RETURN_HOSTS.has(host)) {
+    console.warn('[checkout] unrecognised Host header:', host,
+      '— add it to ALLOWED_RETURN_HOSTS if legitimate. The return URL is ' +
+      'the canonical host either way.');
+  }
+  /* siteUrl.base() is the SAME source server.js:592 builds CANONICAL_HOST
+     from, so the URL handed to Stripe can never be the one the canonical
+     redirect would 301. That identity is the whole fix, and
+     gate_checkout_return_origin.js asserts it by running both. */
+  return require('../utils/siteUrl').base().replace(/\/+$/, '');
 }
+
+/* Exported ONLY so a gate can run it. Rule 14: a gate has to execute the
+   real decision, and a gate that re-implemented this would be asserting
+   its own copy. Underscore-prefixed so it reads as internal at the call
+   site; nothing in src/ imports it. */
+exports._returnOrigin = returnOrigin;
 
 /* ═══ THREE-PAGE CHECKOUT ═══════════════════════════════════════════
    1  GET  /checkout            who you are, where it goes
