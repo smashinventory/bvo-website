@@ -5,8 +5,115 @@
 
 ---
 
-## Stripe return_url is always the canonical host — the "Unassigned" revenue bug
+## Microsoft Clarity moved to the top of `<head>` — testing the session-fragmentation race
 **Date:** 2026-11-30
+
+**What changed.** The Clarity block in `views/layouts/main.ejs` moved from last
+in `<head>` to first, directly below the viewport meta. A `preconnect` to
+`www.clarity.ms` was added beside it. The snippet itself is untouched —
+byte-for-byte Microsoft's, same as before. A marker comment stays at the old
+location with a pointer back.
+
+**Why.** Clarity was reporting one shopper as several sessions: identical
+Clarity User ID (so `_clck` persists) with a new session each time (so `_clsk`
+does not). Clarity writes `_clsk` only after the tag downloads and bootstraps,
+and **every fragment boundary in the three observed cases sat after a page
+abandoned in 3, 4 or 7 seconds**. Behind the GA4 bootstrap, the Meta Pixel and
+the GA4 ecommerce flush, `clarity.ms` was the fourth TLS handshake on a cold
+mobile connection — and all three affected users were on Safari/MobileSafari.
+
+**This is a hypothesis under test, not a fix.** A six-navigation desktop test
+held one session together through 5-second hops, so the race is tight rather
+than proven. If fragmentation falls, the ordering was the cause. If it does
+not, the remaining explanations are Clarity splitting long recordings by design
+(one observed case ran 51 pages in ten minutes, cut 30/11/10) and ordinary
+30-minute inactivity — both measurement artifacts, neither a BVO bug, and the
+investigation stops there. Either way the reading guidance is unchanged: treat
+Clarity session counts as an upper bound and pages-per-session as a lower one.
+
+**What was ruled out first,** all recorded in
+`docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md` item 5:
+
+- **The database.** The Hostinger temp host appears **zero times** in the
+  84 MB dump of 2026-09-29 — taken the day *before* the domain change, while
+  the site was still on that host. All 50 tables, every content table
+  included; the live host appears 79,194 times. Nothing stored can send a
+  visitor on a cross-host hop.
+- **Cron.** Owner-verified: all 13 hPanel jobs run from the live domain path.
+  An earlier note in this repo claiming four pointed at the dead path was
+  **stale and wrong.**
+- **The www/apex/https handoff.** Audited clean, and the apex 301 demonstrably
+  preserves both the Clarity and GA4 session.
+- **Cookie interference.** No consent banner, no `Clear-Site-Data`, no script
+  writing or clearing `document.cookie`.
+
+**It cannot go any higher in the document.** The CSP meta tag must be the first
+thing after `charset`, because a meta policy only governs what follows it.
+Above that line the first third-party script on the page would sit outside the
+meta policy — a security regression dressed as a speed win. The gate asserts
+this direction explicitly, not just "as early as possible".
+
+**One mistake caught in review:** the preconnect was first written with
+`crossorigin`. That warms the anonymous connection pool, which a plain
+`<script src>` never reuses — it would have cost an extra handshake while
+reading as an optimisation. The attribute is absent, and both the gate and the
+mutation harness now hold that line.
+
+**Verification.** `gate_analytics_tags.js` section 6 **renders the layout head
+through EJS and measures byte offsets in the resulting HTML**, rather than
+reading source order. That distinction is the point: source order only equals
+browser order while all three tags stay in one file at top level, so a
+source-offset check would keep passing if Clarity were moved into a partial.
+8 new assertions (48 total in the file, all green). `mutate_clarity_order.sh`
+reintroduces 8 wrong states — the full pre-fix ordering, a half-revert behind
+GA4 only, the hoist above the CSP meta, the `crossorigin` preconnect, a deleted
+preconnect, a preconnect below the script, a removed marker, and a dropped
+`clarityId` guard. All 8 caught, none missed.
+
+**No schema, no migration, no CSS, no dependency.** Rollback is `git revert` of
+one commit, or move the block back to the marker.
+
+**📌 Pre-existing red, verified red before this change (`git stash`), NOT in
+scope:** `gate_button_templates.js` and `gate_filter_landing_pages.js` both die
+on `jmvReviews is not defined`; `gate_saved_bundles.js` fails 2 assertions on
+the `saved_bundles` insert. Do not widen this commit to chase them.
+
+---
+
+## Stripe return_url is always the canonical host — a LATENT bug, not the "Unassigned" cause
+**Date:** 2026-11-30
+
+> ### ⚠️ CORRECTION, same day, after checking Stripe's API logs
+>
+> **The entry below overstates its case and the title has been amended.** The
+> change is right; the diagnosis attached to it is wrong.
+>
+> The $86.90 order (Checkout Session created 2026-11-11 12:48:29 EST,
+> `amount_total` 8690) carried
+> `return_url = https://www.bathroomvanitiesoutlet.com/checkout/return?…` —
+> **with** the www. So did the 2026-11-26 session. The apex path was never
+> taken.
+>
+> It could not have been. The canonical-host 301 (`server.js:610`) sits near
+> the top of the middleware stack, above the route mounts at line 1008, so an
+> apex request is redirected *before* `checkoutController` reads the Host
+> header. `returnOrigin()`'s apex branch was unreachable for any normal
+> browser request. That ordering was visible in a file I had already read and
+> quoted, and I missed it.
+>
+> A second proposed cause — that the round trip to Stripe starts a new GA4
+> session — is also wrong in the ordinary case. `stripeService.js:18` records
+> the deliberate choice of `ui_mode: 'elements'`: the embedded Payment
+> Element on BVO's own page, chosen over a bare PaymentIntent so Stripe owns
+> `automatic_tax`. The buyer never leaves the site for a plain card. It stays
+> possible for the redirect-based methods (3DS, Klarna, Affirm, Cash App,
+> Amazon Pay, Link) but explains nothing on its own.
+>
+> **Keep the change.** An allowlist that permits building a return URL on a
+> host the site 301s is a real latent bug, and dropping `req.protocol` and
+> the Host header from the payment path is genuine hardening. **The
+> "Unassigned" revenue attribution remains undiagnosed** — see
+> `docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md` item 5, now corrected.
 **Changed:** `src/controllers/checkoutController.js` (`returnOrigin`),
 `gates/gate_account_paths.js` (slice anchor)
 **New:** `gates/gate_checkout_return_origin.js`, `mutate_return_origin.sh`

@@ -84,6 +84,90 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
   <% if (typeof cspMeta !== 'undefined' && cspMeta) { %><meta http-equiv="Content-Security-Policy" content="<%= cspMeta %>"><% } %>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
+  <!-- Microsoft Clarity -->
+  <%/* Session recordings and heatmaps, added 2026-09-30 as a second opinion
+       alongside GA4 while the in-house KPI dashboards are built.
+
+       ── WHY IT IS FIRST, 2026-11-30 ────────────────────────────────────
+       It used to be LAST in <head>, below the GA4 bootstrap, the Meta Pixel
+       and the GA4 ecommerce flush. It is now the first network-touching tag
+       on the page, and that is the whole point of the change.
+
+       THE PROBLEM IT IS TESTING. Clarity was splitting one shopper into
+       several sessions — same Clarity User ID (so _clck persists), new
+       session each time (so _clsk does not). Every fragment boundary in the
+       three observed cases sat after a page abandoned in 3, 4 or 7 seconds.
+       Clarity writes _clsk only once the tag has downloaded and bootstrapped,
+       so a page left before that happens ends the session while the user
+       stays known — exactly the observed signature. Behind GA4 and the pixel,
+       clarity.ms was the FOURTH TLS handshake in the queue on a cold mobile
+       connection, which is a lot of seconds to be behind on a 4-second page.
+
+       All three fragmented users were Safari / MobileSafari. A six-navigation
+       desktop test held the session together through 5-second hops, so the
+       race is tight rather than certain — this is a hypothesis under test,
+       not a diagnosis. Full evidence, including what was RULED OUT (the
+       database, the cron jobs, the www/apex/https handoff, cookie
+       interference), is in docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md item 5.
+
+       HOW TO READ THE RESULT. Watch Clarity's session count and
+       pages-per-session for users whose recordings currently fragment. If
+       fragments fall, the race was real. If they do not, the remaining
+       causes are Clarity splitting long recordings by design (one observed
+       case ran 51 pages in ten minutes, cut 30/11/10) and ordinary
+       30-minute inactivity — both measurement artifacts, neither a BVO bug,
+       and the investigation stops there.
+
+       IT CANNOT GO ANY HIGHER. The CSP meta tag above must be the first
+       thing after charset, because a meta policy only governs what comes
+       after it. Put this script above that line and the policy stops
+       covering it. This position — directly below the viewport meta — is
+       the earliest legal one.
+
+       WHAT THIS COSTS. A few tenths of a millisecond of synchronous DOM work
+       before <title>, and clarity.ms now opens its connection ahead of
+       googletagmanager and connect.facebook.net rather than behind them. No
+       render-blocking resource moved. To revert, move this block back to the
+       marker left below, between the GA4 ecommerce flush and the
+       csrf-token meta.
+
+       ── EARLIER HISTORY, KEPT ──────────────────────────────────────────
+       EAGER — MICROSOFT'S STOCK SNIPPET, VERBATIM. This was first shipped
+       deferred, on the same first-interaction-or-3s loader as GA4 below, to
+       protect the measured LCP win (~250ms on throttled mobile, plus the
+       page's only long main-thread task). Clarity then never registered the
+       install, across a multi-page phone session that included reaching the
+       cart — where Sam's prior installs have always registered in minutes.
+       The deferral was the one variable we had introduced, so it was removed
+       to isolate it. This is byte-for-byte the snippet Microsoft issues, and
+       the move above has not altered a character of it.
+
+       Note that the install DID register afterwards, and the recordings
+       discussed above are the proof — so the deferral was the cause then,
+       and the same instinct (make Clarity wait its turn) is what the
+       reordering above is now undoing a second, subtler instance of.
+
+       CSP: the injected <script> needs no nonce — 'strict-dynamic' trusts
+       scripts added by an already-trusted script. Note the bootstrap's first
+       act is (new Image).src = 'https://c.clarity.ms/c.gif', which is
+       governed by img-src ('https:', a blanket allow), NOT the connect-src
+       entries added for the beacons. */%>
+  <% if (typeof clarityId !== 'undefined' && clarityId) { %>
+  <%# NO crossorigin ATTRIBUTE, deliberately. The tag is fetched by a plain
+      <script src> with no CORS mode, and browsers keep separate connection
+      pools for credentialed and anonymous requests — a crossorigin
+      preconnect would warm the pool the script never uses and cost an extra
+      handshake instead of saving one. %>
+  <link rel="preconnect" href="https://www.clarity.ms">
+  <script nonce="<%= cspNonce %>">
+    (function(c,l,a,r,i,t,y){
+        c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+        t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+        y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+    })(window, document, "clarity", "script", "<%= clarityId %>");
+  </script>
+  <% } %>
+
   <!-- SEO -->
   <title><%= _pageTitle %></title>
   <meta name="description" content="<%= _metaDesc %>">
@@ -489,48 +573,13 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
   <% var _gaQ = (typeof gaFlush === 'function') ? gaFlush() : ''; %>
   <% if (_gaQ) { %><script nonce="<%= cspNonce %>"><%- _gaQ %></script><% } %>
 
-  <!-- Microsoft Clarity -->
-  <%/* Session recordings and heatmaps, added 2026-09-30 as a second opinion
-       alongside GA4 while the in-house KPI dashboards are built.
-
-       EAGER — MICROSOFT'S STOCK SNIPPET, VERBATIM. This was first shipped
-       deferred, on the same first-interaction-or-3s loader as GA4 above, to
-       protect the measured LCP win (~250ms on throttled mobile, plus the
-       page's only long main-thread task). Clarity then never registered the
-       install, across a multi-page phone session that included reaching the
-       cart — where Sam's prior installs have always registered in minutes.
-
-       The deferral was the one variable we had introduced, so it is removed
-       to isolate it. This is now byte-for-byte the snippet Microsoft issues.
-
-       IF IT REGISTERS: the deferral was the cause — Clarity's install
-       detection evidently wants the tag at load time — and the LCP question
-       becomes a real trade to decide rather than a free win.
-
-       IF IT STILL DOES NOT: the deferral was never the problem, and the
-       cause is outside this file. Everything else here is already verified:
-       the tag renders with the right id, the script serves correctly from an
-       independent network, and CSP permits it. What has NEVER been observed
-       is a successful in-browser fetch — Sam's Mac returns 503 from a Chrome
-       extension (proven: blocked as a script subresource, allowed as a
-       top-level navigation), and iOS Safari blocks known trackers by default
-       in Private Browsing. So it is entirely possible no clean browser has
-       ever loaded it. Establish that before changing anything else here.
-
-       CSP: the injected <script> needs no nonce — 'strict-dynamic' trusts
-       scripts added by an already-trusted script. Note the bootstrap's first
-       act is (new Image).src = 'https://c.clarity.ms/c.gif', which is
-       governed by img-src ('https:', a blanket allow), NOT the connect-src
-       entries added for the beacons. */%>
-  <% if (typeof clarityId !== 'undefined' && clarityId) { %>
-  <script nonce="<%= cspNonce %>">
-    (function(c,l,a,r,i,t,y){
-        c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
-        t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
-        y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-    })(window, document, "clarity", "script", "<%= clarityId %>");
-  </script>
-  <% } %>
+  <%# ── MICROSOFT CLARITY WAS HERE ────────────────────────────────────
+      Moved to the top of <head> on 2026-11-30 — see the block above the
+      SEO section. It used to sit here, last in <head>, behind the GA4
+      bootstrap, the Meta Pixel and the GA4 ecommerce flush. That ordering
+      is the suspect in the session-fragmentation investigation, so do not
+      move it back here without reading the reasoning at the new location
+      and docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md item 5. %>
   <meta name="csrf-token" content="<%= csrfToken %>">
 </head>
 <body>

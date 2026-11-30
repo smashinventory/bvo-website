@@ -181,14 +181,156 @@ itself with 370 sessions** — a self-referral, which is what a broken session
 looks like.
 
 **What that means.** You cannot currently tell which channel produces a sale.
-Self-referral at this volume usually means the session is being severed
-mid-journey — the Stripe redirect and the bare→www hop are both candidates,
-and the checkout lifecycle doc (`docs/CHECKOUT_PAYMENT_LIFECYCLE.md`) is the
-place to start.
 
-**Not yet diagnosed.** I have the symptom from two independent tools and a
-plausible mechanism, but I have not traced it. Worth doing before spending on
-any channel.
+### ⬆ CORRECTED 2026-11-30 — two proposed causes, both disproven
+
+**Proposed cause 1: an apex-built Stripe `return_url` 301'd mid-payment.**
+**Disproven.** Stripe's API logs show the $86.90 order (session created
+2026-11-11 12:48:29 EST, `amount_total` 8690) carried
+`return_url = https://www.bathroomvanitiesoutlet.com/checkout/return?…` —
+**with** the www. The 2026-11-26 session likewise. In hindsight it could not
+have been otherwise: the canonical-host 301 (`server.js:610`) sits near the
+top of the middleware stack, well above the route mounts, so an apex request
+is redirected *before* `checkoutController` ever reads the Host header. The
+apex branch of `returnOrigin()` was effectively unreachable.
+*The code was still changed (commit f71c622) — an allowlist that permits
+building a return URL on a host the site redirects is a real latent bug and
+worth closing — but it is NOT the cause of this symptom.*
+
+**Proposed cause 2: the buyer's round trip to Stripe starts a new session.**
+**Also wrong for the ordinary case.** `stripeService.js:18` records the
+deliberate choice of `ui_mode: 'elements'` — the embedded Payment Element on
+BVO's own page, picked over a bare PaymentIntent so that Stripe owns the tax
+calculation via `automatic_tax`. The buyer does not leave the site for a
+plain card. `return_url` is only reached when a payment method requires a
+redirect: 3DS, Klarna, Affirm, Cash App, Amazon Pay, sometimes Link — all of
+which are enabled, so this remains possible for *some* orders but is not a
+general explanation.
+
+**The 370 Clarity self-referrals are probably not a defect either.** At 1,354
+sessions and 2.15 pages each, most are ordinary 30-minute session timeouts:
+a visitor idles, clicks an internal link, and the new session records our own
+domain as its referrer. Normal.
+
+### The data, read 2026-11-30: source is `(not set)`, not a referral
+
+GA4 traffic acquisition, 28 days, by **Session source / medium**:
+
+| Channel | Source / medium | Sessions | Key events | Revenue |
+|---|---|---|---|---|
+| Direct | `(direct) / (none)` | 5,042 | 0 | $0 |
+| **Unassigned** | **`(not set)`** | **824** | **1** | **$86.90** |
+| Organic Search | `google / organic` | 257 | 0 | $0 |
+| AI Assistant | `chatgpt.com / ai-assistant` | 19 | 0 | $0 |
+
+Not `checkout.stripe.com`. Not a referral. **No source recorded at all** — which
+also independently confirms the embedded-Elements finding above: there was
+never a cross-domain hop to attribute. The sale wasn't mis-attributed by
+checkout; it happened inside a bucket of **824 sessions (13% of traffic)**
+that arrive with no traffic source, at 1.7% engagement and 2 seconds.
+
+**So this item has merged into item 1.** Whatever produces the 824
+source-less sessions is the same thing that cost this sale its attribution.
+
+### Session fragmentation — CONFIRMED symptom, cause unresolved
+
+Raised by the owner: Clarity shows one shopper as several recordings.
+**Correct, and visible in the recordings list.** Three cases:
+
+| User ID | When | Recordings |
+|---|---|---|
+| `1radu6i` | Nov 29, **all at 12:44 AM** | google → home (0:03, 1pg) → `/collections/bathroom-vanities` *referred by our own home page* (0:04, 1pg) → `/size/20-inch-and-under` *referred by the collection* (33:16, 5pg) |
+| `bwix84` | Nov 29, **both at 4:50 PM** | google → `/size/42-inch` (0:07, 1pg) → `?size_in=42&size_in=60` *referred by `/size/42-inch`* (2:46, 8pg) |
+| `u6zncu` | Nov 28, 6:29–6:39 PM | 30pg → 11pg → 10pg, continuous |
+
+Each fragment carries the previous BVO page as its referrer. **That fully
+accounts for Clarity's 370 self-referrals** and is consistent with GA4's 824
+`(not set)` sessions. It also means pages-per-session is understated —
+`u6zncu` really browsed 51 pages, recorded as three visits.
+
+**What it is NOT:**
+- *Not* identity loss. The Clarity **User ID is identical** across fragments,
+  so `_clck` persists. A session is ending while the user is still known.
+- *Not* a BVO handoff defect. Measured live 2026-11-30 across six
+  navigations, three page types, slow and fast:
+
+  | | Clarity session | pages | GA4 session |
+  |---|---|---|---|
+  | start | `dw7b3i` | 1 | `s1796053956 o39` |
+  | +3 normal hops | `dw7b3i` | 3 | `s1796053956 o39` |
+  | +2 hops under 5s each | `dw7b3i` | 5 | `s1796053956 o39` |
+  | +1 entering on the **apex** | `dw7b3i` | 6 | `s1796053956 o39` |
+
+- *Not* a www / apex / scheme problem — see the audit below.
+
+**Not a redirect, and not in our data.** Both remaining suspects were closed
+on 2026-11-30:
+
+- **Temp-URL remnants.** The Hostinger temp host appears **zero times in the
+  database** — checked against the 84 MB dump of 2026-09-29, taken the day
+  *before* the domain change while the site was still on that host. All 50
+  tables are present, including every content table (`pages`, `blog_posts`,
+  `email_templates`, `app_settings`, `nav_menus`, `nav_menu_items`), and the
+  live host appears 79,194 times. `grep -i slategr` → 0. The DB was always
+  written with the final host, so there is nothing stored that could send a
+  visitor on a cross-host hop. Combined with the clean code audit above and
+  the fact that the temp host no longer resolves, this line is closed.
+  **Cron is clean too** — owner-verified 2026-11-30, all 13 hPanel jobs run
+  from `/home/u222311468/domains/bathroomvanitiesoutlet.com/...` (nine at the
+  domain root, four under `hbuilds/current/nodejs/`). An earlier note in this
+  repo claiming four jobs still pointed at the dead path was **stale; it is
+  wrong, do not act on it.**
+- **Client-side cookie interference.** No cookie-consent banner, no
+  `Clear-Site-Data`, no script that writes or clears `document.cookie`. The
+  Clarity snippet is Microsoft's verbatim. Our own session cookie is
+  `httpOnly`, `sameSite=lax`, 7 days — it is not involved in analytics
+  identity either way.
+
+**Best-fitting hypothesis: a race, not a defect.** Two mechanisms, and the
+durations in the table above are the tell:
+
+1. **Short-dwell pages.** The fragment boundaries sit after pages abandoned in
+   **3, 4 and 7 seconds**. Clarity writes `_clsk` (session) only once the tag
+   has downloaded and bootstrapped; `_clck` (user) survives regardless — which
+   is exactly the observed signature of a stable User ID with a new session.
+   In `views/layouts/main.ejs` the Clarity snippet is **last** in `<head>`,
+   after the GA4 bootstrap (438), the Meta Pixel (469) and the GA4 ecommerce
+   flush (489). On a cold mobile connection `clarity.ms` is the fourth TLS
+   handshake in the queue. The desktop test above survived 5-second hops; 4
+   seconds on MobileSafari over 4G is not the same budget.
+2. **Clarity splitting long recordings by design.** `u6zncu` is 51 pages in
+   ten minutes, cut 30 / 11 / 10 — consistent with a payload or duration cap,
+   not with a navigation failure.
+
+Neither is a BVO bug. The one cheap change that tests mechanism 1: **move the
+Clarity block to the top of `<head>`, ahead of GA4 and the Meta Pixel.** If
+fragmentation falls, the race was real; if it does not, mechanism 2 and normal
+30-minute inactivity account for the rest and the symptom is cosmetic. Either
+way the consequence is the same and already known: pages-per-session is
+understated and self-referrals are inflated, so **read Clarity's session
+counts as an upper bound and its pages-per-session as a lower bound.**
+
+### www / apex / https handoff audit — CLEAN
+
+Checked because a host or scheme hop mid-journey is the classic cause of
+exactly this symptom. It is not happening here:
+
+- Entering on `https://bathroomvanitiesoutlet.com` 301s to www and the
+  session **survives** (table above). Analytics cookies are registrable-domain
+  scoped, so the hop costs nothing.
+- A live product page carries **98 anchors, zero on the apex, zero on
+  `http://`**. Canonical, `og:url` and every JSON-LD URL emit `https://www.`.
+- Emails use the www literal too (`cartRecovery.js`, `stockNotify.js`,
+  `unsubscribeToken.js`), so an email click lands on the canonical host
+  without a redirect.
+- One apex literal survives in a live template —
+  `views/pages/product.ejs:1405`,
+  `typeof siteUrl !== 'undefined' ? siteUrl : 'https://bathroomvanitiesoutlet.com'`,
+  feeding six JSON-LD `@id`/`url` fields. It is **dead**: `server.js:988` sets
+  `res.locals.siteUrl` on every request, and the live page's JSON-LD reads
+  `https://www.`. Worth deleting anyway — `gate_cutover_config.js` scans
+  `src/` only, so no gate covers `views/`, and if that local ever went missing
+  the product schema would advertise a host the canonical contradicts.
 
 ---
 

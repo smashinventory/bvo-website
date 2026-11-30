@@ -315,5 +315,126 @@ console.log('\n--- Meta pixel: env-guarded, opt-out honored, events wired ---');
      /name="_csrf"/.test(read('views/pages/privacy-choices.ejs')));
 }
 
+/* ═══ 6. CLARITY IS FIRST, MEASURED IN THE RENDERED HTML ════════════
+   Added 2026-11-30 with the reordering. See the long comment above the
+   Clarity block in views/layouts/main.ejs and
+   docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md item 5.
+
+   WHY THIS SECTION RENDERS INSTEAD OF READING. Every other section here
+   reads the template as text, which is right for the properties they
+   assert — a guard either wraps a block or it does not. Tag ORDER is
+   different: what matters is the order the BROWSER sees, and source order
+   only equals output order while all three tags stay in this one file at
+   top level. Move Clarity into a partial, or wrap it in a conditional that
+   emits it later, and a source-offset check would keep passing while the
+   browser got the old ordering back. So this section runs EJS over the real
+   head and measures byte offsets in the HTML that comes out.
+
+   It renders the HEAD ONLY — sliced at </head> — on purpose. The three
+   includes in this layout are all in the body and all need locals of their
+   own; pulling them in would make this gate fail for reasons that have
+   nothing to do with tag order. No database is touched, so this runs
+   without DB_PASS like the rest of the file. */
+console.log('\n--- Clarity loads first, measured in the rendered HTML ---');
+{
+  let out = null, stubbed = [];
+  try {
+    const ejs = require(path.join(ROOT, 'node_modules/ejs'));
+    const file = path.join(ROOT, 'views/layouts/main.ejs');
+    const end  = layout.indexOf('</head>');
+    if (end === -1) throw new Error('no </head> in the layout — did it move?');
+    const head = layout.slice(0, end + 7);
+
+    const locals = {
+      settings:   { design: {}, seo: {}, buttons: {} },
+      fontStacks: require(path.join(ROOT, 'src/utils/fontStacks')),
+      breakpoints:require(path.join(ROOT, 'src/utils/breakpoints')),
+      cspNonce: 'NONCE', csrfToken: 'CSRF', cspMeta: "default-src 'self'",
+      clarityId: 'CLARITYID', ga4Id: 'G-TEST', gtmId: '',
+      metaPixelId: '111', adOptOut: false, gaFlush: () => '',
+      pageTitle: 'T', metaDesc: 'D', noindex: false,
+      canonicalUrl: 'https://www.bathroomvanitiesoutlet.com/',
+      siteUrl: 'https://www.bathroomvanitiesoutlet.com',
+      ownedImageHosts: [], body: '',
+    };
+    /* Locals this layout reads that the list above does not name get stubbed
+       empty rather than failing the gate — the point here is tag ORDER, not
+       local coverage, and a new unrelated local should not turn this red.
+       They are printed so the drift stays visible, and the loop is bounded
+       so a genuine template error still fails instead of spinning. */
+    for (let i = 0; i < 30 && out === null; i++) {
+      try { out = ejs.render(head, locals, { filename: file }); }
+      catch (e) {
+        const m = /(\w+) is not defined/.exec(e.message);
+        if (!m) throw e;
+        stubbed.push(m[1]);
+        locals[m[1]] = '';
+      }
+    }
+    if (stubbed.length) console.log(`        (stubbed empty: ${stubbed.join(', ')})`);
+  } catch (e) {
+    ok('the layout head renders at all', false, e.message);
+  }
+
+  if (out) {
+    const at = (s) => out.indexOf(s);
+    const cspAt     = at('Content-Security-Policy');
+    const clarityAt = at('clarity.ms/tag/');
+    const preAt     = at('preconnect" href="https://www.clarity.ms');
+    const gtagAt    = at('googletagmanager.com/gtag/js');
+    const fbAt      = at('connect.facebook.net');
+    const cssAt     = at('site-bundle.css');
+
+    ok('the Clarity tag survives into the rendered head', clarityAt > -1,
+       'with clarityId set it must emit; if this fails the guard or the ' +
+       'template changed shape and every offset below is meaningless');
+
+    ok('Clarity renders BEFORE the GA4 bootstrap',
+       clarityAt > -1 && gtagAt > -1 && clarityAt < gtagAt,
+       'this is the change made on 2026-11-30 and the whole hypothesis under ' +
+       'test — behind GA4, clarity.ms queues behind another TLS handshake and ' +
+       '_clsk may not be written before a 3-4s page is abandoned');
+
+    ok('Clarity renders BEFORE the Meta pixel',
+       clarityAt > -1 && fbAt > -1 && clarityAt < fbAt,
+       'same reasoning: connect.facebook.net is a third-party handshake that ' +
+       'used to be ahead of clarity.ms in the queue');
+
+    ok('Clarity renders BEFORE the render-blocking stylesheet',
+       clarityAt > -1 && cssAt > -1 && clarityAt < cssAt,
+       'site-bundle.css is a blocking request; letting it start first puts ' +
+       'the tag behind the one resource guaranteed to compete for bandwidth');
+
+    /* The one constraint that makes "as early as possible" wrong. */
+    ok('Clarity renders AFTER the CSP meta tag',
+       cspAt > -1 && clarityAt > cspAt,
+       'a meta CSP only governs what FOLLOWS it. Hoisting the tag above that ' +
+       'line would put the first third-party script on the page outside the ' +
+       'meta policy entirely — a security regression dressed as a speed win');
+
+    ok('the preconnect is present and precedes the tag',
+       preAt > -1 && preAt < clarityAt,
+       'a preconnect after the injection has nothing left to warm');
+
+    /* Guards the specific mistake that was caught and fixed while writing
+       this: a crossorigin preconnect warms the anonymous connection pool,
+       which a plain <script src> never reuses. It would read as an
+       optimisation and cost an extra handshake. */
+    const preTag = preAt > -1 ? out.slice(out.lastIndexOf('<link', preAt),
+                                          out.indexOf('>', preAt) + 1) : '';
+    ok('the preconnect carries NO crossorigin attribute',
+       preAt > -1 && !/crossorigin/.test(preTag),
+       'the tag is fetched without CORS mode; a crossorigin preconnect warms ' +
+       'a pool the script cannot use and adds a handshake instead of saving one');
+
+    /* Belt and braces on the revert path: the marker left behind at the old
+       location is what tells the next session where this came from. */
+    ok('the old location still carries the "WAS HERE" marker',
+       /MICROSOFT CLARITY WAS HERE/.test(layout),
+       'without it a later reader finds the tag in an unusual place with no ' +
+       'trail back to why, and the first instinct will be to move it back');
+  }
+}
+
 console.log(fail ? `\n*** ${fail} GATE(S) FAILED ***` : '\nALL GATES PASS');
 process.exit(fail ? 1 : 0);
