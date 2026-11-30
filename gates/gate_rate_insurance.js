@@ -285,5 +285,86 @@ console.log('\n--- 8. the two quotes differ ONLY in the insurance fields ---');
      'would book an offer ID from the other quote');
 }
 
+/* ═══ 9. THE UNBOOKABLE UPS RATE ═══════════════════════════════════════
+   Added 2026-11-30. WWEX quote "UPS Ground with Freight Pricing" on LTL
+   lanes at a 50 lb NON-PALLETIZED rate — a known defect on their side,
+   wrong for anything on a pallet, and the cheapest figure on the page, so
+   it sorts to the top and looks like the obvious pick.
+
+   It is absent from our table today only because STAGING does not return
+   it; we filter nothing (wwexService.js flatMaps every offer straight
+   through). It will arrive the day WWEX_ENV flips to production.
+
+   The two assertions that matter most are the product-type ones: UPS is a
+   legitimate SMALLPACK carrier, and a rule that matched on carrier alone
+   would grey out every valid small-package rate we have. */
+console.log('\n--- 9. the broken UPS LTL rate is shown but not bookable ---');
+{
+  const ups = {
+    carrier: 'UPS', serviceLevel: 'UPS Ground with Freight Pricing',
+    totalCharge: 118, transitDays: 1, estimatedDelivery: '2026-12-01',
+    offerId: 'O-UPS', offeredProductId: 'P-UPS',
+  };
+
+  ok('the rule matches it on an LTL quote',
+     ctx.unbookableReason(ups, 'LTL') !== null);
+  ok('the reason names the actual problem',
+     /palletized/i.test(ctx.unbookableReason(ups, 'LTL') || ''),
+     'a bare "unavailable" teaches the next person nothing');
+
+  /* THE SCOPE ASSERTION. UPS Ground is a real SMALLPACK service — the stub
+     rates in wwexService.js are exactly that. */
+  ok('the SAME rate is bookable on a SMALLPACK quote',
+     ctx.unbookableReason(ups, 'SMALLPACK') === null,
+     'UPS is a legitimate small-package carrier; matching on carrier alone ' +
+     'would grey out every valid SMALLPACK rate');
+  ok('a plain UPS small-package service is never blocked',
+     ctx.unbookableReason({ carrier: 'UPS', serviceLevel: 'UPS Ground' }, 'SMALLPACK') === null);
+
+  ok('ordinary LTL carriers are untouched',
+     ctx.unbookableReason(svc('Estes', 'Standard', 184.54, 1), 'LTL') === null &&
+     ctx.unbookableReason(svc('Tforce Freight', 'Standard', 174.11, 2), 'LTL') === null,
+     'TForce is the real UPS Freight successor and must stay bookable');
+  ok('unbookableReason() is safe on nothing at all',
+     ctx.unbookableReason(null, 'LTL') === null);
+
+  /* Rendered behaviour: present, priced, not clickable. */
+  ctx._insuranceMode = 'uninsured';
+  ctx._declaredValue = 0;
+  ctx.renderRates([ups, svc('Estes', 'Standard', 184.54, 1)], false);
+  const html = els.rateList.innerHTML;
+
+  ok('the carrier is still listed — not silently dropped',
+     html.includes('Ups'),
+     'hiding it is the same failure as the $35 bug: a number vanishing with ' +
+     'nothing to say why. It is also the cheapest line, so its absence would ' +
+     'be re-investigated by somebody, repeatedly');
+  ok('its price is still shown', html.includes('$118.00'));
+  ok('its price is NOT a selectable button',
+     !/<button[^>]*>\$118\.00<\/button>/.test(html),
+     'this is the whole point — a new employee must not be able to click it');
+  ok('it is rendered as a blocked figure', html.includes('ship-rate-blocked'));
+  ok('the row carries the reason', html.includes('ship-rate-blocked-why'));
+  ok('the row is marked blocked for styling', html.includes('ship-rate-row--blocked'));
+
+  ok('the bookable carrier on the same quote is unaffected',
+     /<button[^>]*>\$184\.54<\/button>/.test(html),
+     'the rule must not spill onto rates it does not name');
+
+  /* The second line of defence. */
+  ok('selectRate() refuses a blocked rate even if one is reached directly',
+     /var why\s*=\s*unbookableReason\(_rateMap\[id\], _ptSel\);/.test(js) &&
+     /if \(why\) \{ alert\(why\); return; \}/.test(js),
+     'a rule that lives only in the markup is one refactor from being gone');
+
+  /* The rule table must stay a table. An inline condition is what this
+     design exists to avoid — vendor defects get fixed and the entry needs
+     to be deletable by whoever comes next. */
+  ok('the rules are a declarative table, not an inline condition',
+     /var _UNBOOKABLE_RULES = \[/.test(js));
+  ok('the rule is scoped to LTL in the table itself',
+     /productType:\s*'LTL'/.test(js));
+}
+
 console.log(fail ? `\n*** ${fail} GATE(S) FAILED ***` : '\nALL GATES PASS');
 process.exit(fail ? 1 : 0);

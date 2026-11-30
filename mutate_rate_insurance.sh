@@ -176,6 +176,56 @@ mutate "toggle enabled even when the insured quote failed" "
 "
 
 echo
+echo "--- the unbookable UPS rate ---"
+
+# 14. The rule gone entirely — the $118 line becomes clickable again.
+mutate "the UPS rule removed (the broken rate becomes bookable)" "
+  const A='var _UNBOOKABLE_RULES = [';
+  const B='];';
+  const a=s.indexOf(A); if(a<0) process.exit(3);
+  const b=s.indexOf(B,a); if(b<0) process.exit(3);
+  s = s.slice(0,a) + 'var _UNBOOKABLE_RULES = [' + s.slice(b);
+"
+
+# 15. THE SCOPE MISTAKE. Drop productType from the rule and every
+#     legitimate UPS SMALLPACK rate is greyed out too.
+mutate "rule no longer scoped to LTL (greys out valid SMALLPACK UPS)" "
+  const L=\"    productType:  'LTL',\";
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L,'');
+"
+
+# 16. Blocked rates hidden instead of shown — the silent-drop failure.
+mutate "blocked rate hidden rather than shown struck through" "
+  const L='        return \'<span class=\"ship-rate-blocked\">\$\' + money(tot) + \'</span>\';';
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L, '        return \'\';');
+"
+
+# 17. Still rendered as a button — looks disabled, is not.
+mutate "blocked rate still rendered as a clickable button" "
+  const L='      if (unbookableReason(r, _pt)) {';
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L,'      if (false) {');
+"
+
+# 18. The reason line dropped — greyed out with no explanation teaches
+#     the next person nothing, which is the entire purpose here.
+mutate "the on-row reason removed (greyed with no explanation)" "
+  const L='\'<div class=\"ship-rate-blocked-why\">&#9888; \' + esc(blockedWhy) + \'</div>\'';
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L,\"''\");
+"
+
+# 19. The guard inside selectRate removed — markup is then the only
+#     defence, which is one refactor from none.
+mutate "selectRate() guard removed (markup is the only defence)" "
+  const L='  if (why) { alert(why); return; }';
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L,'');
+"
+
+echo
 echo "═══ result ═════════════════════════════════════════════════════════════"
 echo "  caught: $caught   not caught: $missed   broken: $broken"
 if [ "$missed" -eq 0 ] && [ "$broken" -eq 0 ]; then

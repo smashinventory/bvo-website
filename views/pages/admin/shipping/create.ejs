@@ -1186,6 +1186,62 @@ function fmtDate(s) {
 /* _rateMap: id → rate object, populated by renderRates() */
 var _rateMap = {};
 
+/* ── Rates WWEX returns that must not be booked ────────────────────────
+   Added 2026-11-30. WWEX quotes "UPS Ground with Freight Pricing" on LTL
+   lanes at a 50 lb NON-PALLETIZED rate. It is a known defect on their
+   side, it is wrong for anything on a pallet, and because it is the
+   cheapest number on the page it sorts straight to the top — the obvious
+   pick for anyone who does not already know. The team knows; a new hire
+   on their first booking does not. That is who this is for.
+
+   WHY A TABLE RATHER THAN AN `if`. Vendor defects come and go. A rule with
+   a reason and a dated note attached can be read, amended and deleted by
+   whoever comes next; a condition buried in the render cannot. When WWEX
+   fix the product, delete the entry — not archaeology through a template.
+
+   PRODUCT TYPE IS PART OF THE MATCH, NOT AN AFTERTHOUGHT. UPS is a
+   perfectly good SMALLPACK carrier — the stub rates in wwexService.js are
+   UPS Ground and UPS 2nd Day Air. A rule that matched on carrier alone
+   would grey out every legitimate small-package rate we have. Scope is
+   LTL only.
+
+   ⚠️ THE PATTERNS ARE UNVERIFIED AGAINST A REAL RESPONSE. Staging does not
+   return this product at all, which is the only reason it is absent from
+   our table today — we filter nothing (wwexService.js flatMaps every offer
+   straight through). So these regexes are written from the label shown on
+   speedship.com, not from a payload we have parsed. They are deliberately
+   loose, and the failure mode is chosen: a MISS leaves the rate bookable
+   exactly as it is now, which is today's behaviour and no worse. A match
+   only ever removes a button and prints a reason — it can never change a
+   price or hide a row. First production rate shop, confirm it actually
+   fires; if it does not, widen `serviceLevel` here rather than anywhere
+   else. */
+var _UNBOOKABLE_RULES = [
+  {
+    productType:  'LTL',
+    carrier:      /\bups\b/i,
+    serviceLevel: /freight\s*pricing|ground\s*with\s*freight/i,
+    reason:       'Not valid for palletized freight — WWEX quotes this at a 50 lb ' +
+                  'non-palletized rate. Known issue on their side; do not book it.',
+  },
+];
+
+/* Returns the reason this rate must not be booked, or null. Reads rules
+   top to bottom and stops at the first match. */
+function unbookableReason(rate, productType) {
+  if (!rate) return null;
+  var carrier = strField(rate.carrier) || '';
+  var level   = strField(rate.serviceLevel) || strField(rate.service) || '';
+  for (var i = 0; i < _UNBOOKABLE_RULES.length; i++) {
+    var r = _UNBOOKABLE_RULES[i];
+    if (r.productType && r.productType !== productType) continue;
+    if (r.carrier      && !r.carrier.test(carrier))      continue;
+    if (r.serviceLevel && !r.serviceLevel.test(level))    continue;
+    return r.reason;
+  }
+  return null;
+}
+
 function renderRates(rates, isStub) {
   _rateMap = {};
 
@@ -1279,13 +1335,20 @@ function renderRates(rates, isStub) {
     + '<div class="ship-rate-col-gtd">Guaranteed</div>'
     + '</div>';
 
+  /* Product type decides whether a rule applies at all — UPS on SMALLPACK
+     is legitimate, UPS on LTL is the broken product. Read once per render
+     rather than per row. */
+  var _pt = (typeof getProductType === 'function') ? getProductType() : 'LTL';
+
   order.forEach(function(key) {
     var g   = grouped[key];
     var ref = _rateMap[g.std] || _rateMap[g.gtd];
+    var blockedWhy = unbookableReason(_rateMap[g.std], _pt)
+                  || unbookableReason(_rateMap[g.gtd], _pt);
     var transit  = ref && ref.transitDays ? ref.transitDays + ' day' + (ref.transitDays !== 1 ? 's' : '') : '';
     var delivery = ref && ref.estimatedDelivery ? fmtDate(ref.estimatedDelivery) : '';
 
-    html += '<div class="ship-rate-row">';
+    html += '<div class="ship-rate-row' + (blockedWhy ? ' ship-rate-row--blocked' : '') + '">';
 
     /* Carrier rule warning — WWEX does not return these; carrier_rules does.
        ADVISORY ONLY. Nothing here changes the ship date or the booking; the
@@ -1323,6 +1386,13 @@ function renderRates(rates, isStub) {
          service level. One of them is NOT on screen. Say so rather than
          pick a winner quietly — that silence is the whole bug this
          replaces. */
+      /* The reason this carrier cannot be booked, stated on the row. The
+         whole point is that someone who has never heard of the WWEX UPS
+         defect reads it here, at the moment it would matter, rather than
+         learning it from a mis-booked pallet. */
+      + (blockedWhy
+          ? '<div class="ship-rate-blocked-why">&#9888; ' + esc(blockedWhy) + '</div>'
+          : '')
       + (g.conflicts.length
           ? '<div class="ship-rate-warn">&#9888; ' + g.conflicts.length
             + ' extra rate' + (g.conflicts.length === 1 ? '' : 's')
@@ -1333,10 +1403,20 @@ function renderRates(rates, isStub) {
 
     /* Price columns. priceBtn() renders base + surcharge as ONE figure —
        the amount that will actually be billed — rather than the bare
-       carrier rate. Selecting it books the same number (see selectRate). */
+       carrier rate. Selecting it books the same number (see selectRate).
+
+       A rate matched by _UNBOOKABLE_RULES renders as text, not a button:
+       the figure is still shown, struck through, with the reason beside
+       the carrier name. Showing it and disabling it beats hiding it —
+       a carrier that silently vanishes is the same failure as a price
+       that silently changes, and if WWEX fix the product we want to see
+       the rate move rather than wonder why it came back. */
     function priceBtn(id, cls) {
       var r   = _rateMap[id];
       var tot = (Number(r.totalCharge) || 0) + (Number(r.insuranceCharge) || 0);
+      if (unbookableReason(r, _pt)) {
+        return '<span class="ship-rate-blocked">$' + money(tot) + '</span>';
+      }
       return '<button class="ship-rate-btn' + cls + '" id="' + id
         + '" data-act="selectRate" data-a1="' + id + '">$' + money(tot) + '</button>';
     }
@@ -1399,6 +1479,16 @@ function syncInsuranceToggle() {
 }
 
 function selectRate(id) {
+  /* Second line of defence. renderRates() already emits a blocked rate as
+     text with no id and no data-act, so there is nothing to click — but
+     this is the single door every selection goes through, and a rule that
+     only lives in the markup is one refactor away from being gone. The
+     cost of the extra check is nothing; the cost of missing it is a
+     pallet shipped on a 50 lb rate. */
+  var _ptSel = (typeof getProductType === 'function') ? getProductType() : 'LTL';
+  var why    = unbookableReason(_rateMap[id], _ptSel);
+  if (why) { alert(why); return; }
+
   document.querySelectorAll('.ship-rate-btn').forEach(function(b) { b.classList.remove('selected'); });
   var btn = document.getElementById(id);
   if (btn) btn.classList.add('selected');
@@ -2001,6 +2091,29 @@ Object.assign(window.BVO_ACTIONS, {
    an explanation of the price above it, not a competing figure. */
 .ship-rate-extra        { margin-top:5px;font-size:.73rem;color:#4a5568;line-height:1.35;
                           white-space:normal }
+
+/* ── Unbookable rate, added 2026-11-30 ───────────────────────────────
+   For rates matched by _UNBOOKABLE_RULES — today only WWEX's UPS Ground
+   with Freight Pricing on LTL lanes, which they quote at a 50 lb
+   non-palletized rate.
+
+   SHOWN, NOT HIDDEN. The row stays, the price stays, the price is struck
+   through and is not a button. Hiding the carrier would be the same
+   mistake as the $35 bug this sits next to: a number quietly disappearing
+   with nothing to say why. It is also the cheapest figure in the list, so
+   its absence would be noticed and re-investigated by somebody, probably
+   more than once.
+
+   The row is dimmed rather than coloured like an error. It is not a
+   failure — it is a rate that exists and must not be used. */
+.ship-rate-row--blocked       { opacity:.62;background:#fafafa }
+.ship-rate-row--blocked:hover { opacity:.85 }
+.ship-rate-blocked      { display:inline-block;padding:6px 14px;border:2px dashed #cbd5e0;
+                          border-radius:6px;font-size:.95rem;font-weight:700;color:#718096;
+                          text-decoration:line-through;white-space:nowrap;cursor:not-allowed }
+.ship-rate-blocked-why  { margin-top:6px;padding:6px 8px;border-left:3px solid #a0aec0;
+                          background:#f7fafc;border-radius:3px;font-size:.73rem;
+                          color:#4a5568;line-height:1.35;white-space:normal }
 .ship-rate-btn          { padding:6px 14px;border:2px solid #cbd5e0;border-radius:6px;background:#fff;font-size:.95rem;font-weight:700;color:#1a2e4a;cursor:pointer;transition:border-color .12s,background .12s,box-shadow .12s;white-space:nowrap }
 .ship-rate-btn:hover    { border-color:#4299e1;background:#EBF8FF }
 .ship-rate-btn.selected { border-color:#1a2e4a;background:#1a2e4a;color:#fff;box-shadow:0 0 0 3px rgba(26,46,74,.15) }

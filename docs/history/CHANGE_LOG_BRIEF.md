@@ -5,6 +5,64 @@
 
 ---
 
+## Rate Shop: WWEX's broken UPS LTL rate is shown but cannot be booked
+**Date:** 2026-11-30
+
+**The hazard.** WWEX quote "UPS Ground with Freight Pricing" on LTL lanes at a
+**50 lb non-palletized rate** — a known defect on their side. It is wrong for
+anything on a pallet, and because it is the cheapest number on the page
+($118 on order #31's lane) it sorts straight to the top and reads as the
+obvious pick.
+
+**Why it hasn't bitten yet, and why it is about to.** It is absent from our
+table today **only because staging does not return it**. We filter nothing —
+`wwexService.js:231` is `rawOffers.flatMap(...)`, every offer and every product
+passed straight through; the only `.filter()` calls in the path are on distinct
+transaction IDs, address lines and the SCAC list. So this arrives the day
+`WWEX_ENV` flips to production. The owner's team already knows about it; the
+person it will catch is a new hire on their first booking. That is who this is
+for.
+
+**Shown, not hidden.** The row stays, the price stays, the price is struck
+through and is not a button, and the reason is printed on the row. Hiding the
+carrier would be the same mistake as the $35 bug directly above this entry: a
+figure quietly disappearing with nothing to say why. It is also the cheapest
+line in the list, so its absence would get re-investigated by somebody,
+probably more than once.
+
+**Scope is the part worth getting right.** UPS is a perfectly good SMALLPACK
+carrier — the stub rates in `wwexService.js` are UPS Ground and UPS 2nd Day
+Air. A rule matching on carrier alone would grey out every legitimate
+small-package rate we have. `productType: 'LTL'` is part of the rule itself,
+and two gate assertions exist solely to hold that line.
+
+**A table, not an `if`.** `_UNBOOKABLE_RULES` is a declarative list with a
+reason attached to each entry. Vendor defects get fixed; when WWEX fix this
+one, delete the entry rather than going archaeology through a template.
+
+**⚠️ The patterns are unverified against a real response.** Staging never
+returns this product, so the regexes are written from the label on
+speedship.com, not from a payload we have parsed. The failure mode is chosen
+deliberately: a **miss** leaves the rate bookable exactly as it is today — no
+worse than current behaviour — and a **match** only ever removes a button and
+prints a reason, never changes a price or hides a row. **On the first
+production rate shop, confirm it actually fires.** If it does not, widen
+`serviceLevel` in the rule table and nowhere else.
+
+**Two layers.** `renderRates()` emits a blocked rate as text with no `id` and
+no `data-act`, so there is nothing to click; `selectRate()` checks again and
+refuses. A rule that lives only in the markup is one refactor from being gone.
+
+**Verification.** 16 assertions added to `gate_rate_insurance.js` (53 total),
+including the two product-type ones. `mutate_rate_insurance.sh` gained 6
+mutations — rule removed, LTL scope dropped, rate hidden instead of struck
+through, still rendered as a button, reason removed, `selectRate` guard
+removed. 19 of 19 caught across the file.
+
+**No schema, no migration, no dependency.** `views/pages/admin/shipping/create.ejs` only.
+
+---
+
 ## Rate Shop: insurance no longer overwrites the Standard price, plus an insurance toggle
 **Date:** 2026-11-30
 
