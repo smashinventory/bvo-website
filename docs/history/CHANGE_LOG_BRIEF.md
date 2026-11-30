@@ -1,7 +1,48 @@
 # BVO Change Log Brief
 
 > The running log of every change, with dates and reasons. Search here first when asking when something broke.
-*Last updated: 2026-10-30*
+*Last updated: 2026-11-29*
+
+---
+
+## "Text us" — floating button, desktop QR panel, /text-us page
+**Date:** 2026-11-29
+**New:** `public/js/text-us.js`, `public/images/bvo_qr.svg`,
+`src/controllers/textUsController.js`, `views/pages/text-us.ejs`,
+`gates/gate_text_us.js`, `mutate_text_us.sh`
+**Changed:** `src/routes/index.js` (GET /text-us), `views/layouts/main.ejs` (script tag)
+**Spec:** `BVO_TEXT_US_WRITEUP.md` in the project root. GVS already runs this;
+BVP is to follow.
+
+- Texts go to the BVO Grasshopper line **(877) 777-1948** and land in the
+  shared team inbox. Each pre-filled message carries a ref tag — **BVO-M**
+  phone tap, **BVO-QR** scanned QR, **BVO-P** plain visit to the page — and
+  that tag, read in Grasshopper, is the only measurement of *real* texts.
+  The GA4 / Meta events (`rfl_text_tap`, `rfl_text_panel_open`,
+  `rfl_text_copy`, `rfl_text_qr_scan`, `rfl_text_start`) count attempts.
+  **Staff must leave the "(ref: …)" in the thread.**
+- **Two things in the write-up were wrong for this codebase and were changed:**
+  1. It says an external script needs only `script-src 'self'`. It does not —
+     `CSP_DIRECTIVES` carries `'strict-dynamic'`, which in a CSP3 browser
+     voids every host source and `'unsafe-inline'` in that directive. A
+     nonce-less tag would have been blocked **on the live site only**, with
+     the button simply never appearing. The tag carries `cspNonce`.
+  2. Its `bottom:16px` collides with `#scrollTopBtn`, which site-bundle.css
+     fixes at right/bottom 16px below 640px and 24px above. The button sits
+     at `bottom:80px` instead of moving to the left edge. Tidio is not
+     configured (`TIDIO_PUBLIC_KEY` unset), so nothing else is in that corner —
+     checked on the live homepage, not assumed.
+- The QR was **decoded, not trusted**: 279 SVG rects rasterised to a 37×37
+  module grid and read with OpenCV → `https://www.bathroomvanitiesoutlet.com/text-us?src=qr`.
+  It matches the route and the canonical host, so no regeneration was needed.
+  `gate_text_us.js` pins the file's sha256 to that decode, so a swapped QR
+  fails until somebody decodes the new one.
+- `/text-us` is noindex, self-canonical at the bare path, and absent from
+  sitemap.xml (a hardcoded route never enters the generator). The template's
+  `sms:` href is an untagged no-JS fallback; the script replaces it.
+- 29 gate assertions, 17 mutations, all caught. The gate **executes**
+  text-us.js in a stub DOM and compares the hrefs it really builds against
+  the three tags, rather than grepping for them.
 
 > **⚠️ This file had a one-month hole.** It stopped at 2026-08-10 while roughly
 > seventy tasks shipped — the whole order-management and fulfilment stack, the

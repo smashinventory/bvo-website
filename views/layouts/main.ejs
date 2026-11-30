@@ -585,6 +585,21 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
       long cache headers on /js, so returning visitors would keep v=1 and
       their size chips would swap the photo without navigating. %>
   <script nonce="<%= cspNonce %>" src="/js/carousels.js?v=4" defer></script>
+  <%# "Text us" — the floating button, the desktop QR panel and the /text-us
+      page wiring. Spec: BVO_TEXT_US_WRITEUP.md; code: public/js/text-us.js.
+
+      ⚠️ THE NONCE IS LOAD-BEARING, NOT COPIED HABIT. The write-up says an
+      external file needs only script-src 'self'. Not on this site:
+      CSP_DIRECTIVES in src/server.js carries 'strict-dynamic', and a CSP3
+      browser lets that VOID every host-source and 'unsafe-inline' in
+      script-src. Drop the nonce and this file is blocked on the live site
+      while working perfectly anywhere the policy is absent — the button
+      simply never appears. gates/gate_text_us.js asserts it is here.
+
+      ⚠️ BUMP ?v= ON EVERY EDIT. .htaccess sets long cache headers on /js,
+      so returning visitors keep the old file otherwise (CLAUDE.md Rule 5).
+        v=1 (2026-11-29) first ship %>
+  <script nonce="<%= cspNonce %>" src="/js/text-us.js?v=1" defer></script>
 
   <!-- Page-level scripts -->
   <%- script %>

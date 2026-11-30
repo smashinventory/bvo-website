@@ -1,0 +1,38 @@
+<%/* /text-us — the landing page for the QR code and for any hand-placed "text
+     us" link (footer, a CMS page, the Facebook Contact button).
+
+     IT IS A UTILITY PAGE, NOT CONTENT. noindex is set by the controller and
+     there is no sitemap entry — sitemapController builds its URL set from DB
+     rows plus an enumerated list of real pages, and a hardcoded route like
+     this one never enters it. Nothing to exclude; it was never included.
+
+     THE href BELOW IS THE NO-JS FALLBACK AND IT CARRIES NO REF TAG ON
+     PURPOSE. public/js/text-us.js replaces it with the tagged version —
+     BVO-QR when the visitor arrived with ?src=qr, BVO-P otherwise. A visitor
+     with JS off still gets a working text to the right number; they just are
+     not counted. The alternative, hardcoding one tag here, would mislabel
+     every QR scan as a plain page visit, which is worse than not counting.
+
+     Inline styles rather than classes: five rules on one page is not worth a
+     site-bundle.css edit and the ?v= bump that has to go with it (see the
+     warning block in layouts/main.ejs). style-src carries 'unsafe-inline',
+     so these render; the id is the only thing the script needs. */%>
+<div style="max-width:620px;margin:0 auto;padding:48px 20px 72px;text-align:center">
+
+  <h1 style="font-family:var(--font-serif);color:var(--navy,#182840);font-size:2rem;margin:0 0 16px">Text Us</h1>
+
+  <p style="font-size:1.0625rem;line-height:1.6;margin:0 0 28px">
+    Tap below to start a text to our team at <strong>(877) 777-1948</strong>.
+    We reply during store hours.
+  </p>
+
+  <p style="margin:0 0 28px">
+    <a id="rfl-tx-start" href="sms:+18777771948"
+       style="display:inline-block;background:#053170;color:#fff;padding:14px 28px;border-radius:8px;font-size:18px;text-decoration:none">Start text</a>
+  </p>
+
+  <p style="margin:0;color:var(--text-muted,#787063)">
+    Prefer to talk? Call <a href="tel:+18777771948" style="color:var(--navy,#182840)">(877) 777-1948</a>.
+  </p>
+
+</div>
