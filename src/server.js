@@ -332,7 +332,53 @@ const CSP_DIRECTIVES = {
                       for reCAPTCHA, but connect-src does not cover iframes -
                       frame-src is a separate directive and needs its own
                       entry. */
-                   'https://www.google.com'],
+                   'https://www.google.com',
+                   /* Meta pixel, ADDED 2026-11-29 — a MONTH after the pixel
+                      itself shipped, because this is the transport fbevents.js
+                      actually chose and nobody had looked.
+
+                      WHAT WAS OBSERVED, on a live product page: fbevents.js
+                      2.9.441 loaded, fbq.loaded true, the queue flushed to
+                      zero, the pixel id registered — and ZERO requests to
+                      www.facebook.com in resource timing, with
+                      fbq.getState().pixels[0].configLoaded still false. The
+                      console said why, on every page:
+
+                        Framing 'https://www.facebook.com/' violates frame-src
+                        Sending form data to 'https://www.facebook.com/tr/'
+                          violates form-action 'self'
+
+                      fbevents posts its events as a FORM into a hidden IFRAME
+                      on www.facebook.com. 2cba19b reasoned about the other two
+                      transports — fetch/sendBeacon (connect-src, added) and the
+                      noscript <img> (img-src 'https:', already open) — and both
+                      of those would have worked. It never mentioned this one,
+                      so the pixel loaded, fired, and delivered nothing.
+
+                      See formAction below: that half is the subtler of the
+                      two, because nothing in this file ever declared it. */
+                   'https://www.facebook.com'],
+  /* ⚠️ DECLARED HERE DELIBERATELY, THOUGH HELMET WOULD SUPPLY IT.
+     helmet@7 runs with useDefaults:true, so it contributes form-action 'self'
+     on its own — which is why you could read this entire policy and never see
+     the directive that was blocking the Meta pixel. It is now written out, so
+     the next person reading CSP_DIRECTIVES sees every directive that ships.
+
+     www.facebook.com IS A REAL LOOSENING, not a formality. form-action limits
+     where any form on BVO can POST, which makes it an exfiltration control:
+     this entry lets a form submit to facebook.com/tr. Judged acceptable
+     because an attacker able to inject a form into these pages has already
+     won, and because the alternative is a pixel that silently reports
+     nothing. If the Conversions API ever replaces the browser pixel, DELETE
+     this entry and the frame-src one with it — server-side delivery needs
+     neither.
+
+     ⚠️ AND IT MUST NOT BE REPEATED IN CSP_META_EXTRA. buildCspMeta() does
+     Object.assign({}, CSP_DIRECTIVES, CSP_META_EXTRA), so a formAction key
+     there wins and would quietly narrow the meta policy back to 'self' while
+     the header stayed correct. It used to live there; it was moved here, not
+     copied. gate_analytics_tags.js asserts it appears in exactly one of them. */
+  formAction:     ["'self'", 'https://www.facebook.com'],
   objectSrc:      ["'none'"],
 };
 
@@ -822,9 +868,13 @@ app.use((req, res, next) => {
 // frame-ancestors is deliberately absent: browsers ignore it in <meta>.
 // Clickjacking is still covered by X-Frame-Options: SAMEORIGIN, which the CDN
 // passes through intact.
+/* formAction USED TO BE HERE and is now in CSP_DIRECTIVES, 2026-11-29. It had
+   to move rather than be edited in both places: Object.assign below lets this
+   object win, so leaving a copy here would have narrowed the meta policy back
+   to 'self' and blocked the Meta pixel on exactly the sessions the rollout
+   switch is on for — while the header looked correct. Do not re-add it. */
 const CSP_META_EXTRA = {
   baseUri:                 ["'self'"],
-  formAction:              ["'self'"],
   scriptSrcAttr:           ["'none'"],
   upgradeInsecureRequests: [],
 };

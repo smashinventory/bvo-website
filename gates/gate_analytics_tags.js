@@ -205,6 +205,79 @@ console.log('\n--- Meta pixel: env-guarded, opt-out honored, events wired ---');
   ok("connect-src allows connect.facebook.net (pixel config)",
      /'https:\/\/connect\.facebook\.net'/.test(connect));
 
+  /* ── THE TRANSPORT fbevents ACTUALLY USES, added 2026-11-29 ──────────
+     connect-src alone was asserted here for a month while the pixel
+     delivered nothing. fbevents.js posts its events as a FORM into a hidden
+     IFRAME on www.facebook.com, and BOTH halves were blocked:
+
+       Framing 'https://www.facebook.com/' violates frame-src
+       Sending form data to 'https://www.facebook.com/tr/'
+         violates form-action 'self'
+
+     Measured on a live product page 2026-11-29: fbq.loaded true, queue
+     flushed, configLoaded FALSE, and zero requests to www.facebook.com.
+     Nothing on the page looked wrong, which is why it ran for a month.
+
+     form-action is the one worth understanding: it was never written in
+     this codebase at all. helmet@7 defaults useDefaults:true and supplies
+     form-action 'self' itself, so the directive doing the blocking was
+     invisible in CSP_DIRECTIVES. It is declared explicitly now. */
+  const vm = require('vm');
+
+  /* Both policy objects, EVALUATED, not pattern-matched. The precedence bug
+     guarded below is a property of Object.assign, and no regex over either
+     object can see it — only building the thing buildCspMeta() builds can.
+     Sliced on their closing lines; if either moves this throws and the gate
+     fails loudly rather than skipping the check. */
+  const lit = (startMarker, endMarker) => {
+    const a = server.indexOf(startMarker);
+    const b = server.indexOf(endMarker, a);
+    if (a === -1 || b === -1) throw new Error(`cannot slice ${startMarker} — did it move?`);
+    /* -1 at each end on purpose: start AT the '{' (the last character of the
+       start marker), and stop BEFORE the ';' that closes the statement.
+       Including that ';' makes the wrapped literal '({...};)' — a syntax
+       error, which is how the first run of this check failed. */
+    return server.slice(a + startMarker.length - 1, b + endMarker.length - 1);
+  };
+  let DIR = null, EXTRA = null, merged = null;
+  try {
+    DIR   = vm.runInNewContext('(' + lit('const CSP_DIRECTIVES = {', "  objectSrc:      [\"'none'\"],\n};") + ')');
+    EXTRA = vm.runInNewContext('(' + lit('const CSP_META_EXTRA = {', '  upgradeInsecureRequests: [],\n};') + ')');
+    merged = Object.assign({}, DIR, EXTRA);
+  } catch (e) {
+    ok('both CSP objects can be read out of server.js', false, e.message);
+  }
+
+  if (merged) {
+    ok('frame-src allows www.facebook.com (the pixel iframe)',
+       (DIR.frameSrc || []).includes('https://www.facebook.com'),
+       'fbevents cannot open its delivery iframe — events are generated and dropped');
+
+    ok('form-action is declared in CSP_DIRECTIVES, not left to helmet',
+       Array.isArray(DIR.formAction),
+       "helmet's useDefaults supplies form-action 'self' invisibly; declare it so it is readable");
+
+    ok('form-action allows www.facebook.com (the /tr POST)',
+       (DIR.formAction || []).includes('https://www.facebook.com'),
+       'the pixel posts its events as a form; without this they are blocked');
+
+    ok("form-action still allows 'self'",
+       (DIR.formAction || []).includes("'self'"),
+       "every ordinary form on the site posts to its own origin — dropping 'self' breaks checkout");
+
+    /* THE PRECEDENCE TRAP. CSP_META_EXTRA wins the Object.assign, so a
+       formAction key there silently narrows the meta policy back while the
+       header stays correct — two policies, one of them wrong, no error. */
+    ok('formAction is in exactly one of the two objects',
+       Array.isArray(DIR.formAction) && !Object.prototype.hasOwnProperty.call(EXTRA, 'formAction'),
+       'CSP_META_EXTRA overrides CSP_DIRECTIVES — a copy there re-blocks the pixel for meta-policy sessions');
+
+    ok('the MERGED policy (what buildCspMeta emits) still allows the pixel',
+       (merged.formAction || []).includes('https://www.facebook.com') &&
+       (merged.frameSrc   || []).includes('https://www.facebook.com'),
+       'header and meta tag disagree — the meta policy would block what the header permits');
+  }
+
   /* Behavioural, not textual: load the real module and feed it requests. */
   const ap = require(path.join(ROOT, 'src/services/adPrivacy'));
   ok('adPrivacy: no signal -> not opted out',

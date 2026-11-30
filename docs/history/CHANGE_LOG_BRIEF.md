@@ -5,6 +5,52 @@
 
 ---
 
+## Meta pixel delivered nothing for a month — CSP frame-src + form-action
+**Date:** 2026-11-29
+**Changed:** `src/server.js` (CSP_DIRECTIVES frameSrc + formAction, CSP_META_EXTRA),
+`gates/gate_analytics_tags.js` (section 5)
+**New:** `mutate_meta_pixel_csp.sh`
+
+- **Found while verifying the text-us button live**, not by looking for it.
+  Every page's console carried, repeatedly:
+
+      Framing 'https://www.facebook.com/' violates frame-src
+      Sending form data to 'https://www.facebook.com/tr/' violates form-action 'self'
+
+- **The pixel was fine; its transport was blocked.** Measured on a live
+  product page: `fbevents.js` 2.9.441 loaded, `fbq.loaded` true, the queue
+  flushed to zero, pixel 1499344253267498 registered — and **zero requests to
+  www.facebook.com** in resource timing, with
+  `fbq.getState().pixels[0].configLoaded` still `false`. fbevents posts its
+  events as a **form into a hidden iframe** on www.facebook.com. Both halves
+  were blocked, so events were generated and dropped.
+- **Why 2cba19b missed it.** Its CSP comment reasoned about two transports —
+  fetch/sendBeacon (connect-src, which it added) and the noscript `<img>`
+  (img-src `'https:'`, already open). Both would have worked. It never
+  mentioned the third, which is the one fbevents chose.
+- **`form-action` was never written in this codebase.** helmet@7 runs
+  `useDefaults: true` and supplies `form-action 'self'` itself, so you could
+  read the whole of `CSP_DIRECTIVES` and never see the directive doing the
+  blocking. It is declared explicitly now, so it is visible.
+- **It is the response header, not the meta tag.** The meta policy sits
+  behind a rollout switch that is off for visitors; the header is not. This
+  affected everyone.
+- **The precedence trap, now gated.** `buildCspMeta()` does
+  `Object.assign({}, CSP_DIRECTIVES, CSP_META_EXTRA)`, so `formAction` had to
+  **move** out of `CSP_META_EXTRA` rather than be edited in both — a copy
+  there wins and would re-narrow the meta policy to `'self'` while the header
+  stayed correct.
+- **Security note, stated rather than glossed:** allowing www.facebook.com in
+  `form-action` is a real loosening — that directive is an exfiltration
+  control. Accepted because an attacker who can inject a form has already
+  won, and the alternative is a pixel that reports nothing. **If the
+  Conversions API ever replaces the browser pixel, delete both entries.**
+- 7 new gate assertions, 6 mutations, all caught. The gate now **evaluates**
+  both policy objects and builds the merged one, because the precedence bug
+  is a property of `Object.assign` that no regex over either object can see.
+- ⏳ **Not yet confirmed in Events Manager.** The evidence is browser-side.
+  Check event volume since 30 Oct for the before/after.
+
 ## "Text us" — floating button, desktop QR panel, /text-us page
 **Date:** 2026-11-29
 **New:** `public/js/text-us.js`, `public/images/bvo_qr.svg`,
