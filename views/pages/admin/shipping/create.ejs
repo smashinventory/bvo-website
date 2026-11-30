@@ -403,7 +403,17 @@ const meta = orderMeta           || null;
   <div class="admin-card">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
       <h3 class="admin-card-title" style="margin:0">Available Rates</h3>
-      <button class="btn btn-sm btn-outline" data-act="showStep" data-a1="1">← Edit Details</button>
+      <div style="display:flex;align-items:center;gap:14px">
+        <%# Insurance toggle. Hidden until a quote comes back — before that
+            there is nothing to toggle between, and a dead switch invites a
+            click that does nothing. renderRates() reveals and labels it. %>
+        <label id="insToggleWrap" class="ship-ins-toggle" style="display:none">
+          <input type="checkbox" id="insToggle" data-act="insMode" data-on="change">
+          <span class="ship-ins-track"><span class="ship-ins-thumb"></span></span>
+          <span id="insToggleLabel">Include insurance</span>
+        </label>
+        <button class="btn btn-sm btn-outline" data-act="showStep" data-a1="1">← Edit Details</button>
+      </div>
     </div>
 
     <div id="rateLoading" style="text-align:center;padding:32px;color:#718096">
@@ -517,6 +527,28 @@ var _selected     = null;
 var _txnId        = null;
 var _shopShipment = null;  // full LTL shipment from shopFlow — echoed back in quoteOrderFlow
 var _orderId  = '<%= orderId || "" %>';
+
+/* ── Insurance toggle state, added 2026-11-30 ──────────────────────
+   Insurance is part of the WWEX shopFlow REQUEST, not something that can
+   be recomputed from an uninsured response — so the two states are two
+   separate quotes. Both are fetched on one click of Get Rates and cached
+   here, and the toggle flips between them with no further API call.
+
+   WHY BOTH UP FRONT rather than re-quoting on each flip: the two figures
+   then come from the same moment, so the comparison is honest. Re-quoting
+   per flip would compare a rate from now against one from a minute ago and
+   present the difference as "the cost of insurance".
+
+   Each slot is one of:
+     null                      not fetched (no declared value — see below)
+     { ok:true,  rates:[…] }   usable
+     { ok:false, error:'…' }   quote failed; the toggle says so rather
+                               than silently showing the other mode
+   _insuranceMode is the slot currently on screen. It starts on whatever
+   Step 1 asked for, so the default view matches the operator's intent. */
+var _ratesByMode   = { uninsured: null, insured: null };
+var _insuranceMode = 'uninsured';
+var _declaredValue = 0;
 
 /* ── Prefill Handling Units from server ───────────────────────── */
 var _prefillHUs = <%- JSON.stringify(prefillHandlingUnits || []) %>;
@@ -1040,34 +1072,99 @@ function goToRates() {
     handlingUnits: hus,
   };
 
-  fetch('/admin/shipping/rates', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  .then(function(r){ return r.json(); })
-  .then(function(d) {
+  /* ── Two quotes, one click ──────────────────────────────────────
+     See the _ratesByMode comment at the top of this script for why both
+     are fetched up front instead of re-quoting on each toggle.
+
+     The insured quote is only meaningful with a declared value, so when
+     there is none we fetch once and leave the toggle disabled with the
+     reason on it. Declaring a value is a Step 1 decision — guessing one
+     here (from the order total, say) would quote insurance the operator
+     never asked for and put a number on screen nobody chose. */
+  _declaredValue = Number(body.declaredValue) || 0;
+  var wantInsured = _declaredValue > 0;
+  _insuranceMode  = (body.insure && wantInsured) ? 'insured' : 'uninsured';
+
+  function shop(insure) {
+    /* Object.assign rather than mutating `body`: both requests must differ
+       in exactly these two fields and nothing else, or the comparison on
+       screen is between two different shipments. */
+    var payload = Object.assign({}, body, {
+      insure:        !!insure,
+      declaredValue: insure ? _declaredValue : 0,
+    });
+    return fetch('/admin/shipping/rates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(d) {
+      if (!d.ok || !d.rates || !d.rates.length) {
+        // d.error may be an object (WWEX API error body) — normalize to string
+        var em = d.error
+          ? (typeof d.error === 'string' ? d.error : d.error.message || d.error.description || JSON.stringify(d.error))
+          : 'No rates returned. Check origin/destination details.';
+        return { ok: false, error: em };
+      }
+      return d;
+    })
+    .catch(function(e) { return { ok: false, error: 'Request failed: ' + e.message }; });
+  }
+
+  /* allSettled is not used: shop() already converts every failure into an
+     ok:false result, so one mode failing can never reject the pair and
+     lose the mode that worked. */
+  Promise.all([ shop(false), wantInsured ? shop(true) : Promise.resolve(null) ])
+  .then(function(res) {
+    _ratesByMode.uninsured = res[0];
+    _ratesByMode.insured   = res[1];
+
+    /* Fall back to whichever mode actually returned rates. Showing an
+       empty table because the PREFERRED mode failed, while the other one
+       sits in cache with twelve carriers in it, would read as "no rates
+       available" — which is false. */
+    if (!(_ratesByMode[_insuranceMode] || {}).ok) {
+      var other = _insuranceMode === 'insured' ? 'uninsured' : 'insured';
+      if ((_ratesByMode[other] || {}).ok) _insuranceMode = other;
+    }
+
     document.getElementById('rateLoading').style.display = 'none';
-    if (!d.ok || !d.rates || !d.rates.length) {
+    var cur = _ratesByMode[_insuranceMode];
+    if (!cur || !cur.ok) {
       document.getElementById('rateError').style.display = '';
-      // d.error may be an object (WWEX API error body) — normalize to string
-      var errMsg = d.error
-        ? (typeof d.error === 'string' ? d.error : d.error.message || d.error.description || JSON.stringify(d.error))
-        : 'No rates returned. Check origin/destination details.';
-      document.getElementById('rateError').textContent = errMsg;
+      document.getElementById('rateError').textContent   =
+        (cur && cur.error) || 'No rates returned. Check origin/destination details.';
       return;
     }
-    _rates        = d.rates;
-    _txnId        = d.productTransactionId;
-    _shopShipment = d.shopShipment || null;
-    _selected     = null;  // clear stale selection — offer IDs from prior rate shop are invalid for new txnId
-    renderRates(d.rates, d.stub);
-  })
-  .catch(function(e) {
-    document.getElementById('rateLoading').style.display = 'none';
-    document.getElementById('rateError').style.display   = '';
-    document.getElementById('rateError').textContent     = 'Request failed: ' + e.message;
+    applyRateMode(_insuranceMode);
   });
+}
+
+/* ── Insurance toggle ──────────────────────────────────────────────
+   Swaps the cached quote on screen. No network call, no re-validation of
+   Step 1 — the two result sets were fetched together from the same form
+   state, so flipping cannot change anything except which one is shown.
+
+   The selection is CLEARED on every flip, deliberately. Each mode is its
+   own shopFlow with its own productTransactionId and offeredProductIds;
+   carrying a selection across would send the booking an offer ID that
+   belongs to the other quote. That is the kind of mismatch WWEX accepts
+   and then bills differently from what was on screen. */
+function applyRateMode(mode) {
+  var slot = _ratesByMode[mode];
+  if (!slot || !slot.ok) return;
+  _insuranceMode = mode;
+  _rates         = slot.rates;
+  _txnId         = slot.productTransactionId;
+  _shopShipment  = slot.shopShipment || null;
+  _selected      = null;
+  document.getElementById('rateError').style.display = 'none';
+  renderRates(slot.rates, slot.stub);
+}
+
+function setInsuranceMode(on) {
+  applyRateMode(on ? 'insured' : 'uninsured');
 }
 
 /* Safely stringify a field that might be an object (live WWEX API returns objects) */
@@ -1092,17 +1189,68 @@ var _rateMap = {};
 function renderRates(rates, isStub) {
   _rateMap = {};
 
-  /* Group by carrier (title-cased name) preserving sort order */
+  /* ── Group by carrier, and separate SERVICES from SURCHARGES ──────
+     THE BUG THIS REPLACES, found 2026-11-30 on order #31. The old code
+     had two slots per carrier and a two-way test: service level contains
+     "guarantee" -> gtd, EVERYTHING ELSE -> std. With insurance on, WWEX
+     returns a THIRD product per offer — the insurance line — whose
+     service level is not "guaranteed", so it fell through the else and
+     OVERWROTE the real standard rate. Every carrier showed $35.00 in
+     Standard, last write winning, with no error anywhere.
+
+     The tell that identifies it: the insurance product carries no
+     time-in-transit. That is what is tested here, rather than its service
+     level string, because a price with no delivery date attached is not a
+     shipping service under any naming WWEX might use — and we have never
+     seen the string itself, only its effect.
+
+     A surcharge is ADDED to the carrier's prices rather than shown as its
+     own row, because that is what is actually charged and what SpeedShip
+     shows: on this order every carrier's insured price was exactly the
+     uninsured one plus $35.00.
+
+     NOTHING IS OVERWRITTEN HERE. If two products both claim the same
+     slot, the first wins and the collision is recorded, so a future
+     response shape that breaks this assumption shows up as a visible
+     warning on the row instead of a silently wrong price. */
   var grouped = {};
   var order   = [];
   rates.forEach(function(r, i) {
     var key = titleCase(strField(r.carrier)) || '—';
-    if (!grouped[key]) { grouped[key] = { name: key, std: null, gtd: null }; order.push(key); }
-    var id  = 'rate-' + i;
+    if (!grouped[key]) {
+      grouped[key] = { name: key, std: null, gtd: null, extras: 0, extraRows: [], conflicts: [] };
+      order.push(key);
+    }
+    var g  = grouped[key];
+    var id = 'rate-' + i;
     _rateMap[id] = r;
-    var svc = (strField(r.serviceLevel) || '').toLowerCase();
-    if (svc.indexOf('guarantee') !== -1) { grouped[key].gtd = id; }
-    else                                 { grouped[key].std = id; }
+
+    var amt      = Number(r.totalCharge) || 0;
+    var hasDate  = r.transitDays !== null && r.transitDays !== undefined;
+    var hasEta   = !!r.estimatedDelivery;
+    var isService = hasDate || hasEta;
+
+    if (!isService) {
+      g.extras += amt;
+      g.extraRows.push({ label: strField(r.serviceLevel) || 'Additional charge', amount: amt });
+      return;
+    }
+
+    var svc  = (strField(r.serviceLevel) || '').toLowerCase();
+    var slot = svc.indexOf('guarantee') !== -1 ? 'gtd' : 'std';
+    if (g[slot]) { g.conflicts.push(slot); return; }   // first wins, never overwrite
+    g[slot] = id;
+  });
+
+  /* Carry the surcharge onto every rate in the group. The confirm screen
+     and the booking both read totalCharge off the selected rate, so
+     without this the operator would approve a figure $35 below what the
+     carrier bills — the display would be right and the record wrong. */
+  order.forEach(function(key) {
+    var g = grouped[key];
+    [g.std, g.gtd].forEach(function(id) {
+      if (id && _rateMap[id]) _rateMap[id].insuranceCharge = g.extras;
+    });
   });
 
   var clockSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 12"/></svg>';
@@ -1110,6 +1258,19 @@ function renderRates(rates, isStub) {
 
   var html = '';
   if (isStub) html += '<p style="font-size:.8rem;color:#975a16;margin:0 0 8px">⚠ Stub rates — connect WWEX credentials to get live pricing.</p>';
+
+  /* Say which quote is on screen, in words. The toggle alone is ambiguous
+     once you have looked away from it — and these are prices someone is
+     about to commit the business to. */
+  var totalExtras = order.reduce(function(s, k){ return s + grouped[k].extras; }, 0);
+  if (_insuranceMode === 'insured') {
+    html += '<p class="ship-rate-mode">Prices include insurance'
+      + (_declaredValue ? ' on a declared value of $' + money(_declaredValue) : '')
+      + (totalExtras ? '.' : ' — but WWEX returned no insurance charge, so these match the uninsured quote.')
+      + '</p>';
+  } else {
+    html += '<p class="ship-rate-mode ship-rate-mode--plain">Prices exclude insurance — carrier limited liability only.</p>';
+  }
 
   /* Header */
   html += '<div class="ship-rate-hdr">'
@@ -1153,35 +1314,88 @@ function renderRates(rates, isStub) {
       + (delivery ? '<span class="ship-rate-meta-item">' + calSvg   + ' ' + delivery + '</span>' : '')
       + '</div>'
       + cwHtml
+      + (g.extras
+          ? '<div class="ship-rate-extra">+ $' + money(g.extras) + ' '
+            + esc(g.extraRows.map(function(x){ return x.label; }).join(', '))
+            + ' — included in the prices shown</div>'
+          : '')
+      /* A collision means WWEX sent two products we both read as the same
+         service level. One of them is NOT on screen. Say so rather than
+         pick a winner quietly — that silence is the whole bug this
+         replaces. */
+      + (g.conflicts.length
+          ? '<div class="ship-rate-warn">&#9888; ' + g.conflicts.length
+            + ' extra rate' + (g.conflicts.length === 1 ? '' : 's')
+            + ' from this carrier could not be placed in a column and '
+            + 'are not shown. Check the quote in SpeedShip before booking.</div>'
+          : '')
       + '</div>';
 
-    /* Standard column */
-    html += '<div class="ship-rate-col-std">';
-    if (g.std) {
-      var sp = Number((_rateMap[g.std].totalCharge)||0).toLocaleString('en-US',{minimumFractionDigits:2});
-      html += '<button class="ship-rate-btn" id="' + g.std + '" data-act="selectRate" data-a1="' + g.std + '">'
-        + '$' + sp + '</button>';
-    } else {
-      html += '<span class="ship-rate-na">—</span>';
+    /* Price columns. priceBtn() renders base + surcharge as ONE figure —
+       the amount that will actually be billed — rather than the bare
+       carrier rate. Selecting it books the same number (see selectRate). */
+    function priceBtn(id, cls) {
+      var r   = _rateMap[id];
+      var tot = (Number(r.totalCharge) || 0) + (Number(r.insuranceCharge) || 0);
+      return '<button class="ship-rate-btn' + cls + '" id="' + id
+        + '" data-act="selectRate" data-a1="' + id + '">$' + money(tot) + '</button>';
     }
-    html += '</div>';
 
-    /* Guaranteed column */
-    html += '<div class="ship-rate-col-gtd">';
-    if (g.gtd) {
-      var gp = Number((_rateMap[g.gtd].totalCharge)||0).toLocaleString('en-US',{minimumFractionDigits:2});
-      html += '<button class="ship-rate-btn ship-rate-btn--gtd" id="' + g.gtd + '" data-act="selectRate" data-a1="' + g.gtd + '">'
-        + '$' + gp + '</button>';
-    } else {
-      html += '<span class="ship-rate-na ship-rate-na--gtd">Not available</span>';
-    }
-    html += '</div>';
+    html += '<div class="ship-rate-col-std">'
+      + (g.std ? priceBtn(g.std, '') : '<span class="ship-rate-na">—</span>')
+      + '</div>';
+
+    html += '<div class="ship-rate-col-gtd">'
+      + (g.gtd ? priceBtn(g.gtd, ' ship-rate-btn--gtd')
+               : '<span class="ship-rate-na ship-rate-na--gtd">Not available</span>')
+      + '</div>';
 
     html += '</div>'; /* ship-rate-row */
   });
 
   document.getElementById('rateList').innerHTML = html;
   document.getElementById('rateList').style.display = '';
+  syncInsuranceToggle();
+}
+
+/* Money with cents, used everywhere a figure is shown or compared. */
+function money(n) {
+  return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/* What the carrier will bill for the selected rate: the service plus any
+   surcharge folded into it. One definition, used by the table, the confirm
+   screen and the booking, so the three cannot disagree. */
+function selectedTotal(r) {
+  if (!r) return 0;
+  return (Number(r.totalCharge) || 0) + (Number(r.insuranceCharge) || 0);
+}
+
+/* Put the toggle in the state the data actually supports. Disabled with a
+   reason beats a switch that silently does nothing. */
+function syncInsuranceToggle() {
+  var wrap = document.getElementById('insToggleWrap');
+  var box  = document.getElementById('insToggle');
+  var lab  = document.getElementById('insToggleLabel');
+  if (!wrap || !box || !lab) return;
+
+  wrap.style.display = '';
+  box.checked        = _insuranceMode === 'insured';
+
+  var ins = _ratesByMode.insured;
+  if (!_declaredValue) {
+    box.disabled = true;
+    wrap.classList.add('is-disabled');
+    lab.textContent = 'Include insurance — set a declared value in Step 1';
+  } else if (!ins || !ins.ok) {
+    box.disabled = true;
+    wrap.classList.add('is-disabled');
+    lab.textContent = 'Insured quote unavailable' + (ins && ins.error ? ' — ' + ins.error : '');
+  } else {
+    box.disabled = false;
+    wrap.classList.remove('is-disabled');
+    lab.textContent = 'Include insurance';
+  }
 }
 
 function selectRate(id) {
@@ -1212,7 +1426,15 @@ function buildConfirmStep() {
     + (r.transitDays ? '<div style="opacity:.6;font-size:.78rem;margin-top:2px">' + r.transitDays + ' business day' + (r.transitDays > 1 ? 's' : '') + (r.estimatedDelivery ? ' · Est. ' + r.estimatedDelivery : '') + '</div>' : '')
     + '</div>'
     + '<div style="text-align:right">'
-    + '<div style="font-size:1.9rem;font-weight:800">$' + Number(r.totalCharge||0).toLocaleString('en-US',{minimumFractionDigits:2}) + '</div>'
+    /* selectedTotal(), not r.totalCharge — this is the commit screen, and
+       it must show the figure that will actually be billed. Where a
+       surcharge is folded in, the split is spelled out underneath so the
+       operator can see what they are approving rather than a lump sum. */
+    + '<div style="font-size:1.9rem;font-weight:800">$' + money(selectedTotal(r)) + '</div>'
+    + (Number(r.insuranceCharge)
+        ? '<div style="opacity:.75;font-size:.75rem;margin-top:2px">$' + money(r.totalCharge)
+          + ' freight + $' + money(r.insuranceCharge) + ' insurance</div>'
+        : '')
     + '<div style="opacity:.6;font-size:.75rem">' + (pt === 'LTL' ? 'LTL Freight' : 'Small Package') + '</div>'
     + '</div>'
     + '</div>';
@@ -1515,7 +1737,15 @@ function bookShipment() {
          only 'RL Carriers' would match no rule and look like none applied. */
       carrierScac:          strField(_selected.scac),
       serviceLevel:         strField(_selected.serviceLevel) || strField(_selected.service),
-      totalCharge:          _selected.totalCharge,
+      /* The billed total, freight + any surcharge — the same figure the
+         operator approved on the confirm screen. Sending the bare freight
+         rate would store a shipment cost $35 under the invoice and quietly
+         skew every margin report built on it. The two parts are sent
+         alongside so the split stays recoverable. */
+      totalCharge:          selectedTotal(_selected),
+      freightCharge:        Number(_selected.totalCharge) || 0,
+      insuranceCharge:      Number(_selected.insuranceCharge) || 0,
+      insured:              _insuranceMode === 'insured',
       estimatedDelivery:    _selected.estimatedDelivery || null,
       orderId:              _orderId || null,
       schedulePickup:       schedPick,
@@ -1661,6 +1891,7 @@ Object.assign(window.BVO_ACTIONS, {
   removeHU:       (el, a1) => removeHU(a1),
   residential:    (el)     => onResidentialChange(el.checked),
   pickup:         (el)     => togglePickup(el.checked),
+  insMode:        (el)     => setInsuranceMode(el.checked),
   insureVal:      (el)     => toggleInsureVal(el.value),
   handlingVal:    (el)     => toggleHandlingVal(el.value),
   spInsureVal:    (el)     => toggleSpInsureVal(el.value),
@@ -1738,6 +1969,38 @@ Object.assign(window.BVO_ACTIONS, {
                           background:#fffbeb;border-radius:3px;font-size:.76rem;
                           color:#92400e;line-height:1.35;white-space:normal }
 .ship-rate-warn-meta    { display:block;margin-top:3px;font-size:.7rem;color:#b45309;opacity:.85 }
+
+/* ── Insurance toggle + surcharge note, added 2026-11-30 ──────────────
+   The toggle flips between two cached quotes; see _ratesByMode in the
+   script above. Styled as a switch rather than a checkbox because it
+   changes every price on the page, which a checkbox reads too quietly
+   for. Disabled state is deliberately legible, not greyed to invisible:
+   when it is off, the LABEL is carrying the reason why. */
+.ship-ins-toggle        { display:inline-flex;align-items:center;gap:8px;cursor:pointer;
+                          font-size:.82rem;color:#2d3748;user-select:none }
+.ship-ins-toggle input  { position:absolute;opacity:0;width:0;height:0 }
+.ship-ins-track         { width:36px;height:20px;border-radius:10px;background:#cbd5e0;
+                          position:relative;transition:background .15s;flex:0 0 auto }
+.ship-ins-thumb         { position:absolute;top:2px;left:2px;width:16px;height:16px;
+                          border-radius:50%;background:#fff;transition:transform .15s;
+                          box-shadow:0 1px 2px rgba(0,0,0,.25) }
+.ship-ins-toggle input:checked + .ship-ins-track              { background:#276749 }
+.ship-ins-toggle input:checked + .ship-ins-track .ship-ins-thumb { transform:translateX(16px) }
+/* Keyboard focus must stay visible — this control moves money. */
+.ship-ins-toggle input:focus-visible + .ship-ins-track        { box-shadow:0 0 0 3px rgba(66,153,225,.45) }
+.ship-ins-toggle.is-disabled        { cursor:not-allowed;color:#718096 }
+.ship-ins-toggle.is-disabled .ship-ins-track { background:#e2e8f0 }
+
+/* Which quote is on screen, said in words as well as by the switch. */
+.ship-rate-mode         { margin:0 0 10px;font-size:.8rem;font-weight:600;color:#276749;
+                          background:#f0fff4;border:1px solid #c6f6d5;border-radius:4px;
+                          padding:6px 10px }
+.ship-rate-mode--plain  { color:#4a5568;background:#f7fafc;border-color:#e2e8f0 }
+
+/* Per-carrier surcharge breakdown, under the carrier name. Muted: it is
+   an explanation of the price above it, not a competing figure. */
+.ship-rate-extra        { margin-top:5px;font-size:.73rem;color:#4a5568;line-height:1.35;
+                          white-space:normal }
 .ship-rate-btn          { padding:6px 14px;border:2px solid #cbd5e0;border-radius:6px;background:#fff;font-size:.95rem;font-weight:700;color:#1a2e4a;cursor:pointer;transition:border-color .12s,background .12s,box-shadow .12s;white-space:nowrap }
 .ship-rate-btn:hover    { border-color:#4299e1;background:#EBF8FF }
 .ship-rate-btn.selected { border-color:#1a2e4a;background:#1a2e4a;color:#fff;box-shadow:0 0 0 3px rgba(26,46,74,.15) }

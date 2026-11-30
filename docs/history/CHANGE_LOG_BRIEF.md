@@ -5,6 +5,87 @@
 
 ---
 
+## Rate Shop: insurance no longer overwrites the Standard price, plus an insurance toggle
+**Date:** 2026-11-30
+
+**The bug, found on order #31 — the first live order to exercise this.** With
+insurance on, **every carrier showed $35.00 in the Standard column.** The
+Guaranteed column stayed correct, which is why it read as a display quirk
+rather than a wrong price.
+
+`create.ejs` had two slots per carrier and a two-way test: service level
+contains "guarantee" → `gtd`, **everything else → `std`**. WWEX returns a
+THIRD product per offer when insuring — the insurance line — whose service
+level is not "guaranteed", so it fell through the `else` and overwrote the
+real rate. Last write wins. Nothing threw and nothing logged.
+
+**Why insurance is additive, established from the screenshots rather than
+assumed.** Across SpeedShip's own insured and uninsured quotes for this
+shipment, every carrier moved by **exactly +$35.00** — Southeastern 164→199,
+AAA 175→210, TForce 189→224, Averitt 192→227, Estes 199→234, XPO 221→256,
+RL 222→257, FedEx 233→268. Base rates unchanged; a flat line item folded
+into the displayed price. On our side the Guaranteed column was byte-identical
+between the two runs, which is the same fact seen from the other end.
+
+**The discriminator is time-in-transit, not the service-level string.** The
+insurance product carries no `transitDays` and no `estimatedDelivery` — which
+is also why the "1 day · Dec 1" meta vanished from every row in the insured
+screenshot, since that meta is read off whichever product landed in `std`. A
+price with no delivery date attached is not a shipping service under any
+naming WWEX might use, and we have never seen the string itself — only its
+effect. Classifying on the string would have been a guess.
+
+**Nothing is overwritten any more.** Services and surcharges are separated;
+within services the first product to claim a slot keeps it, and a collision is
+**reported on the row** rather than resolved silently. That silence is the
+whole defect.
+
+**The money now agrees in three places.** The surcharge is carried onto each
+rate, so the table, the confirm screen and the booking all read through one
+`selectedTotal()`. Previously only the table would have been adjusted, and the
+booking would have stored a shipment cost $35 below the invoice — skewing
+every margin report built on it.
+
+**New: insurance toggle on the Rate Shop screen** (owner's request, modelled
+on SpeedShip's). Insurance is part of the shopFlow REQUEST, so the two states
+are two quotes: both are fetched on one click of Get Rates and cached, and the
+toggle flips instantly between them. Fetched together deliberately — the two
+figures then come from the same moment, where re-quoting per flip would
+compare a rate from now against one from a minute ago and present the
+difference as "the cost of insurance". The insured payload is
+`Object.assign({}, body, …)` so the two can differ in nothing but the
+insurance fields. Flipping clears the selection: each mode is its own shopFlow
+with its own `productTransactionId` and offer IDs, and carrying a selection
+across would book an ID belonging to the other quote. With no declared value,
+or if the insured quote fails, the toggle is disabled **with the reason on the
+label** rather than silently doing nothing.
+
+**Verification.** `gate_rate_insurance.js` extracts the real script block out
+of `create.ejs`, runs it against a stub DOM, and feeds `renderRates()`
+synthetic WWEX responses — because the defect was a property of assignment
+ORDER (`grouped[key].std = id` running twice), which no regex over the source
+can see; the old and new code look nearly identical in text. 37 assertions,
+all green. `mutate_rate_insurance.sh` reintroduces 13 wrong states, the first
+being **the original defect restored verbatim**. All 13 caught, none missed.
+
+**No schema, no migration, no new dependency.** `views/pages/admin/shipping/create.ejs`
+only. Rollback is `git revert` of one commit.
+
+**📌 Follow-up, deliberately NOT in this commit:** the booking now sends
+`freightCharge`, `insuranceCharge` and `insured` alongside the billed total.
+`shipments` has `total_charge` but no columns for the split, so those three
+are currently accepted and dropped. The billed total — the correctness fix — IS
+persisted. Two columns would make the split recoverable from the record.
+
+**📌 Still open:** WWEX production credentials were requested 2026-11-30. Until
+they arrive `WWEX_ENV` stays on staging, so the rate *values* here cannot be
+compared against the SpeedShip dashboard. See the analytics-adjacent note in
+that brief — staging and production are different rate tables, and UPS Ground
+with Freight Pricing ($118, the cheapest option) does not appear in our
+staging list at all.
+
+---
+
 ## Microsoft Clarity moved to the top of `<head>` — testing the session-fragmentation race
 **Date:** 2026-11-30
 
