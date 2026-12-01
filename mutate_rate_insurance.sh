@@ -65,46 +65,76 @@ mutate() {
   fi
 }
 
-echo "--- the original defect ---"
+echo "--- the original defects ---"
 
-# 1. THE BUG ITSELF. Replace the whole classify-and-bucket body with the
-#    pre-fix two-way test, including the else that overwrites std.
-mutate "the 2026-11-30 defect restored verbatim (else overwrites std)" "
-  const A='    var amt      = Number(r.totalCharge) || 0;';
-  const B='    g[slot] = id;';
+# 1. THE 2026-12-01 BUG. Key the offer bucket on CARRIER instead of
+#    offerId. Every surcharge the carrier returned then lands in one pile
+#    and gets summed — $70 where $35 is owed — and the insured/uninsured
+#    twins collapse into a single slot.
+mutate "offers keyed by carrier again (the 2026-12-01 double-count)" "
+  const L=\"    var oid = String(r.offerId || ('__no_offer_' + offerIds.length));\";
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L, '    var oid = titleCase(strField(r.carrier));');
+"
+
+# 2. THE ONE THAT SHIPS FREIGHT UNINSURED. Drop the mode preference, so
+#    the first offer encountered wins — which is the uninsured twin.
+mutate "mode preference removed (books the UNINSURED twin)" "
+  const A='    var curFits = (cur.extras > 0) === wantInsured;';
+  const B='    g.conflicts.push(slot);                             // genuinely ambiguous';
   const a=s.indexOf(A), b=s.indexOf(B);
   if(a<0||b<0||b<a) process.exit(3);
-  s = s.slice(0,a)
-    + '    var svc = (strField(r.serviceLevel) || \'\').toLowerCase();\n'
-    + '    if (svc.indexOf(\'guarantee\') !== -1) { g.gtd = id; }\n'
-    + '    else                                 { g.std = id; }'
-    + s.slice(b+B.length);
+  s = s.slice(0,a) + '    return;\n' + s.slice(b+B.length);
 "
 
-# 2. Keep the surcharge split but drop the no-overwrite guard. A later
-#    product of the same level then silently replaces an earlier one.
-mutate "the no-overwrite guard removed (last write wins again)" "
-  const G='    if (g[slot]) { g.conflicts.push(slot); return; }   // first wins, never overwrite';
-  if(s.indexOf(G)<0) process.exit(3);
-  s = s.replace(G,'');
+# 3. Prefer the WRONG variant — insured mode picks the plain offer.
+mutate "insured/uninsured preference inverted" "
+  const L='  var wantInsured = (_insuranceMode === \'insured\');';
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L, '  var wantInsured = (_insuranceMode !== \'insured\');');
 "
 
-# 3. Treat everything as a shipping service — the insurance row becomes a
+# 4. Treat everything as a shipping service — the insurance row becomes a
 #    rate again and lands in a price column.
 mutate "every product treated as a service (surcharges become rates)" "
-  const L='    var isService = hasDate || hasEta;';
+  const A='    var isService = (r.transitDays !== null && r.transitDays !== undefined)';
+  const B='                 || !!r.estimatedDelivery;';
+  const a=s.indexOf(A), b=s.indexOf(B);
+  if(a<0||b<0||b<a) process.exit(3);
+  s = s.slice(0,a) + '    var isService = true;' + s.slice(b+B.length);
+"
+
+# 5. Two services inside one offer stop being flagged.
+mutate "duplicate service inside one offer no longer counted" "
+  const L='    if (o.service) { o.dupes++; return; }';
   if(s.indexOf(L)<0) process.exit(3);
-  s = s.replace(L,'    var isService = true;');
+  s = s.replace(L,'    if (o.service) { return; }');
 "
 
 echo
 echo "--- the money must agree in three places ---"
 
-# 4. Stop carrying the surcharge onto the rate objects.
-mutate "surcharge no longer attached to the rate (table right, booking wrong)" "
-  const L='      if (id && _rateMap[id]) _rateMap[id].insuranceCharge = g.extras;';
+# 6. Stop carrying the chosen offer's surcharge onto its service rate.
+mutate "surcharge no longer attached to the chosen offer (booking wrong)" "
+  const L='      o.service.insuranceCharge = o.extras;';
   if(s.indexOf(L)<0) process.exit(3);
   s = s.replace(L,'');
+"
+
+# 7. The row note sums across the carrier's offers again rather than
+#    reading the offer actually on screen.
+mutate "row note sums across offers instead of reading the shown one" "
+  const L='    var offExtras  = shownOffer ? shownOffer.extras : 0;';
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L, '    var offExtras  = (g.std?g.std.extras:0)+(g.gtd?g.gtd.extras:0);');
+"
+
+# 8. Insurance asked for, none offered, and the row says nothing — an
+#    uninsured price under an \"includes insurance\" banner.
+mutate "the 'no insured rate' warning removed" "
+  const L='      + (g.uninsuredFallback';
+  if(s.indexOf(L)<0) process.exit(3);
+  s = s.replace(L, '      + (false');
 "
 
 # 5. Table shows the bare carrier rate while the surcharge is still billed.

@@ -5,6 +5,84 @@
 
 ---
 
+## Rate Shop: the OFFER is the bookable unit — insured bookings were shipping uninsured
+**Date:** 2026-12-01
+
+**Found on the first production rate shop.** Yesterday's insurance fix was
+right about the symptom and wrong about the structure. The correction is more
+serious than the thing it corrects.
+
+**What WWEX actually returns.** Products carry an `offerId`. An **offer** is
+one service product plus its own surcharges, and it is the unit you book. With
+insurance requested, WWEX returns the insured *and* uninsured variant of every
+service as separate offers:
+
+```
+Southeastern, insured response:
+  f88dddb0 :: Standard   $147.80
+  7a16deb0 :: Standard   $147.80 + $35 insurance   ← the real insured Standard
+  97c91d33 :: Guaranteed $187.80
+  20d8b202 :: Guaranteed $187.80 + $35 insurance
+```
+
+Verified across **all 12 carriers / 57 products** in the live response: every
+offer holds exactly one service, every carrier returns an insured twin for each
+service it quotes, and the base price is identical between twins.
+
+**Two defects, and the second is the one that matters.**
+
+1. **Double-counted surcharge.** Grouping by carrier flattened across offers and
+   summed *both* $35 lines into $70, bolted onto a base rate — **$217.80 shown
+   where $182.80 is owed.** (AAA Cooper, with no Guaranteed service, had only
+   one insurance line and so was correct at $209.70 — matching SpeedShip's $210.
+   That single agreement was luck, not correctness.)
+
+2. **The booking took the wrong offer.** The slot held the *first* match, which
+   was the **uninsured** twin. An operator ticking insurance saw $217.80 and the
+   booking sent offer `f88dddb0` — the offer with no insurance on it. **A $3,304
+   load would have shipped on carrier limited liability while the operator
+   believed it was covered**, with $217.80 recorded against it. Wrong price,
+   wrong record, no cover. Confirmed live before any booking was made.
+
+**The collision warnings were my own guard misfiring.** Yesterday's
+"N extra rates could not be placed in a column" fired on every carrier, because
+the uninsured twin looked like a duplicate. The guard did its job — it refused
+to pick silently — but it was reporting legitimate data, which is how a warning
+becomes noise. It now fires only on genuine ambiguity.
+
+**The fix.** Three passes: assemble offers from the flat product list; choose
+one offer per carrier per column, preferring the variant that matches the
+current mode; publish the chosen offer's service rate so `offerId` and
+`offeredProductId` belong to the offer actually being booked. Where insurance
+was requested and a carrier returned no insured offer, the row is **shown and
+labelled** rather than dropped.
+
+**Verification.** `gate_rate_insurance.js` now uses the **real production
+offers, IDs and prices** as fixtures — 62 assertions. The assertion that would
+have caught this: *the chosen Standard offer is `7a16deb0`, not `f88dddb0`*.
+`mutate_rate_insurance.sh` is 23 mutations, including keying offers by carrier
+again, removing the mode preference (books the uninsured twin), inverting the
+preference, and two services sharing one `offerId` — the shape that would mean
+`offerId` is not the unit this code rests on. All 23 caught, none missed.
+
+When the harness was first re-run against the rewrite it reported **4 BROKEN
+anchors rather than 4 false passes**, which is the whole reason it distinguishes
+the two.
+
+**📌 The price comparison against SpeedShip remains void.** The two quotes
+described different freight — ours 29×41×40 @ 164 lb across 5 handling units,
+SpeedShip's 48×40×40 @ 264 lb in one. Six carriers matched to the cent and two
+(Southeastern, XPO) did not, most likely minimum-charge effects. Re-run both
+with identical inputs before concluding anything.
+
+**📌 UPS:** zero UPS products in the production LTL response across all 12
+carriers. The portal sources that $118 line elsewhere, so the grey-out rule is
+dormant and **still unproven**.
+
+**No schema, no migration, no dependency.** One view file, its gate and harness.
+
+---
+
 ## WWEX production API base was wrong — corrected before the cutover
 **Date:** 2026-11-30
 

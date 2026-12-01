@@ -105,16 +105,32 @@ try {
   process.exit(1);
 }
 
-/* Synthetic WWEX shapes. A service row carries time-in-transit; the
-   insurance row does not — that is the discriminator under test. */
-const svc = (carrier, level, charge, days) => ({
+/* ── WWEX shapes, taken from the real PRODUCTION response ────────────
+   Order #31, 2026-12-01. THE OFFER IS THE BOOKABLE UNIT: one service
+   product plus its own surcharges, identified by offerId. With insurance
+   requested, WWEX returns the insured AND uninsured variant of every
+   service as separate offers:
+
+     f88dddb0 :: Standard   $147.80
+     7a16deb0 :: Standard   $147.80 + $35 insurance
+     97c91d33 :: Guaranteed $187.80
+     20d8b202 :: Guaranteed $187.80 + $35 insurance
+
+   A service row carries time-in-transit; a surcharge row does not. That
+   is the discriminator, and it is on the DATA rather than the
+   service-level string — WWEX labels the insurance line "Standard" too. */
+const svc = (carrier, level, charge, days, offerId) => ({
   carrier, serviceLevel: level, totalCharge: charge,
-  transitDays: days, estimatedDelivery: '2026-12-01',
-  offerId: 'O-' + carrier, offeredProductId: 'P-' + level,
+  transitDays: days, estimatedDelivery: '2026-12-07',
+  offerId, offeredProductId: 'P-' + offerId,
 });
-const ins = (carrier, charge) => ({
-  carrier, serviceLevel: 'Insurance', totalCharge: charge,
+/* Note the level: "Standard", exactly as production sends it. An
+   insurance line named after the service it belongs to is precisely why
+   the classifier must not read this string. */
+const ins = (carrier, charge, offerId) => ({
+  carrier, serviceLevel: 'Standard', totalCharge: charge,
   transitDays: null, estimatedDelivery: null,
+  offerId, offeredProductId: 'P-ins-' + offerId,
 });
 
 console.log('--- 1. the script block runs and exposes the pieces ---');
@@ -124,49 +140,73 @@ console.log('--- 1. the script block runs and exposes the pieces ---');
   ok('money() formats to two decimals', ctx.money(35) === '35.00', `got ${ctx.money(35)}`);
 }
 
-console.log('\n--- 2. THE BUG: a third product must not overwrite Standard ---');
+/* The real Southeastern insured response, offer for offer. */
+const SE_INSURED = [
+  svc('SOUTHEASTERN FREIGHT LINES', 'Standard',   147.80, 1, 'f88dddb0'),
+  svc('SOUTHEASTERN FREIGHT LINES', 'Standard',   147.80, 1, '7a16deb0'),
+  ins('SOUTHEASTERN FREIGHT LINES',  35,             '7a16deb0'),
+  svc('SOUTHEASTERN FREIGHT LINES', 'Guaranteed', 187.80, 1, '97c91d33'),
+  svc('SOUTHEASTERN FREIGHT LINES', 'Guaranteed', 187.80, 1, '20d8b202'),
+  ins('SOUTHEASTERN FREIGHT LINES',  35,             '20d8b202'),
+];
+
+console.log('\n--- 2. THE BUG: insured mode must pick the INSURED offer ---');
 {
   ctx._insuranceMode = 'insured';
-  ctx._declaredValue = 3304.54;
+  ctx._declaredValue = 3304.55;
   ctx._ratesByMode   = { uninsured: { ok: true }, insured: { ok: true } };
-  ctx.renderRates([
-    svc('Southeastern Freight Lines', 'Standard',   155.50, 1),
-    svc('Southeastern Freight Lines', 'Guaranteed', 205.50, 1),
-    ins('Southeastern Freight Lines', 35),
-  ], false);
+  ctx.renderRates(SE_INSURED, false);
   const html = els.rateList.innerHTML;
 
-  ok('the standard price is the freight rate plus insurance, not the insurance alone',
-     html.includes('$190.50'),
-     'expected 155.50 + 35.00 = $190.50. $35.00 alone means the insurance row ' +
-     'overwrote Standard — the exact 2026-11-30 defect. The rendered HTML was:\n' +
-     '        ' + html.replace(/</g, '\n        <').slice(0, 1200));
+  ok('the insured Standard price is 147.80 + 35.00 = $182.80',
+     html.includes('$182.80'),
+     'THE 2026-12-01 DEFECT: grouping by carrier summed BOTH $35 lines into ' +
+     '$70 and showed $217.80. The surcharge belongs to one offer, not to the ' +
+     'carrier. Rendered HTML was:\n        ' +
+     html.replace(/</g, '\n        <').slice(0, 1400));
 
-  ok('the bare insurance figure is not presented as a shipping price',
-     !/>\$35\.00<\/button>/.test(html),
-     'a $35.00 selectable rate is the insurance line masquerading as a service');
+  ok('$217.80 — the double-counted figure — does not appear',
+     !html.includes('$217.80'),
+     'that is base + BOTH insurance lines, the exact wrong answer');
 
-  ok('the guaranteed price also carries the insurance',
-     html.includes('$240.50'), 'expected 205.50 + 35.00 = $240.50');
+  ok('the insured Guaranteed price is 187.80 + 35.00 = $222.80',
+     html.includes('$222.80'));
 
-  ok('the surcharge is disclosed, not folded in silently',
-     html.includes('ship-rate-extra') && html.includes('$35.00'),
-     'the operator must be able to see what was added to the carrier rate');
+  ok('the bare insurance figure is never a selectable price',
+     !/>\$35\.00<\/button>/.test(html));
 
-  ok('time-in-transit survives (it is read off the SERVICE row)',
-     html.includes('1 day'),
-     'if the meta vanished, the insurance row is being used as the reference ' +
-     'row again — that was the visible tell on order #31');
+  ok('the surcharge is disclosed as $35.00, not $70.00',
+     html.includes('ship-rate-extra') && html.includes('+ $35.00')
+       && !html.includes('+ $70.00'));
+
+  ok('time-in-transit survives (read off the SERVICE row)', html.includes('1 day'));
+
+  /* The duplicate services are now legitimate data, not a collision. */
+  ok('no false collision warning on a normal insured response',
+     !html.includes('could not be placed in a column'),
+     'the uninsured twin of each service is expected; warning on it trained ' +
+     'the operator to ignore a warning that should mean something');
 }
 
-console.log('\n--- 3. the booked figure equals the displayed figure ---');
+console.log('\n--- 3. the BOOKED offer is the insured one ---');
 {
+  /* The failure that mattered more than the price: the slot used to hold
+     the FIRST matching offer, which was the UNINSURED one. The operator
+     saw an insured total and booked an uninsured shipment. */
   const ids  = Object.keys(ctx._rateMap);
-  const std  = ids.map(i => ctx._rateMap[i]).find(r => r.serviceLevel === 'Standard');
-  ok('the selected rate carries the surcharge', Number(std.insuranceCharge) === 35);
-  ok('selectedTotal() returns freight + insurance', ctx.selectedTotal(std) === 190.5,
-     `got ${ctx.selectedTotal(std)} — the booking sends this number, so a bare ` +
-     `freight rate here stores a shipment cost below the invoice`);
+  const std  = ids.map(i => ctx._rateMap[i])
+                  .find(r => r.serviceLevel === 'Standard' && r.transitDays);
+
+  ok('the chosen Standard offer is 7a16deb0 — the one carrying insurance',
+     std.offerId === '7a16deb0',
+     `got ${std.offerId}. f88dddb0 is the UNINSURED twin: booking it means a ` +
+     `$3,304 load ships with carrier limited liability while the operator ` +
+     `believes it is insured, and the stored cost is wrong as well.`);
+  ok('its offeredProductId belongs to that same offer',
+     String(std.offeredProductId).includes('7a16deb0'));
+  ok('the selected rate carries ONE insurance charge', Number(std.insuranceCharge) === 35);
+  ok('selectedTotal() returns freight + insurance', ctx.selectedTotal(std) === 182.8,
+     `got ${ctx.selectedTotal(std)} — the booking sends this number`);
   ok('selectedTotal() is safe on a rate with no surcharge',
      ctx.selectedTotal({ totalCharge: 100 }) === 100);
   ok('selectedTotal() is safe on nothing at all', ctx.selectedTotal(null) === 0);
@@ -194,53 +234,105 @@ console.log('\n--- 3. the booked figure equals the displayed figure ---');
      'approving one number and booking another is the failure this guards');
 }
 
-console.log('\n--- 4. uninsured responses are unchanged by any of this ---');
+console.log('\n--- 4. uninsured mode picks the UNINSURED offer ---');
 {
+  /* Same response, other mode. Nothing is re-fetched, so the choice must
+     flip purely on _insuranceMode. */
+  ctx._insuranceMode = 'uninsured';
+  ctx._declaredValue = 0;
+  ctx.renderRates(SE_INSURED, false);
+  const html = els.rateList.innerHTML;
+  ok('standard is the bare carrier rate $147.80', html.includes('$147.80'));
+  ok('the insured figure is NOT shown', !html.includes('$182.80'));
+  ok('no surcharge note is rendered', !html.includes('ship-rate-extra'));
+  ok('the mode line says insurance is excluded', html.includes('exclude insurance'));
+
+  const std = Object.keys(ctx._rateMap).map(i => ctx._rateMap[i])
+                .find(r => r.serviceLevel === 'Standard' && r.transitDays);
+  ok('and the offer chosen is the uninsured one, f88dddb0',
+     std.offerId === 'f88dddb0', `got ${std.offerId}`);
+}
+
+console.log('\n--- 5. a real uninsured response is unchanged ---');
+{
+  ctx._insuranceMode = 'uninsured';
+  ctx.renderRates([
+    svc('Estes', 'Standard',   198.42, 1, '40af9cc5'),
+    svc('Estes', 'Guaranteed', 248.42, 1, 'a4a1e9c5'),
+  ], false);
+  const html = els.rateList.innerHTML;
+  ok('standard is the carrier rate exactly',   html.includes('$198.42'));
+  ok('guaranteed is the carrier rate exactly', html.includes('$248.42'));
+  ok('no surcharge note', !html.includes('ship-rate-extra'));
+}
+
+console.log('\n--- 6. a carrier with no Guaranteed service still works ---');
+{
+  /* AAA Cooper, exactly as production returned it. */
+  ctx._insuranceMode = 'insured';
+  ctx._declaredValue = 3304.55;
+  ctx.renderRates([
+    svc('AAA COOPER TRANSPORTATION', 'Standard', 174.70, 1, '84691558'),
+    ins('AAA COOPER TRANSPORTATION',  35,           '84691558'),
+    svc('AAA COOPER TRANSPORTATION', 'Standard', 174.70, 1, 'e2b36989'),
+  ], false);
+  const html = els.rateList.innerHTML;
+  ok('standard is freight + insurance = $209.70', html.includes('$209.70'),
+     'SpeedShip showed $210 for this carrier — the one figure that matched');
+  ok('guaranteed reads Not available', html.includes('Not available'));
+  ok('no $35.00 button', !/>\$35\.00<\/button>/.test(html));
+}
+
+console.log('\n--- 7. insurance requested but not offered is SAID, not hidden ---');
+{
+  ctx._insuranceMode = 'insured';
+  ctx._declaredValue = 3304.55;
+  ctx.renderRates([
+    svc('Old Dominion Freight Line Inc', 'Standard', 233.68, 1, 'od-plain'),
+  ], false);
+  const html = els.rateList.innerHTML;
+  ok('the carrier is still listed', html.includes('Old Dominion'));
+  ok('its uninsured price is shown', html.includes('$233.68'));
+  ok('the row says the price excludes insurance',
+     html.includes('returned no insured'),
+     'silently showing an uninsured price under an "includes insurance" ' +
+     'banner is the same class of error as the one being fixed');
+}
+
+console.log('\n--- 8. a genuine collision is still surfaced ---');
+{
+  /* Two offers of the SAME kind for the same slot — not the legitimate
+     insured/uninsured pair. That is real ambiguity and must warn. */
   ctx._insuranceMode = 'uninsured';
   ctx._declaredValue = 0;
   ctx.renderRates([
-    svc('Estes', 'Standard',   184.54, 1),
-    svc('Estes', 'Guaranteed', 234.54, 1),
+    svc('Xpo Logistics', 'Standard', 194.37, 2, 'xpo-a'),
+    svc('Xpo Logistics', 'Standard', 999.99, 2, 'xpo-b'),
   ], false);
   const html = els.rateList.innerHTML;
-  ok('standard is the carrier rate exactly', html.includes('$184.54'));
-  ok('guaranteed is the carrier rate exactly', html.includes('$234.54'));
-  ok('no surcharge note is rendered when there is no surcharge',
-     !html.includes('ship-rate-extra'));
-  ok('the mode line says insurance is excluded',
-     html.includes('exclude insurance'));
-}
-
-console.log('\n--- 5. a carrier with no guaranteed product still works ---');
-{
-  ctx._insuranceMode = 'insured';
-  ctx._declaredValue = 1000;
-  ctx.renderRates([
-    svc('Aaa Cooper Transportation', 'Standard', 149.33, 1),
-    ins('Aaa Cooper Transportation', 35),
-  ], false);
-  const html = els.rateList.innerHTML;
-  ok('standard is freight + insurance', html.includes('$184.33'));
-  ok('guaranteed reads Not available, not $35.00',
-     html.includes('Not available') && !/>\$35\.00<\/button>/.test(html),
-     'on order #31 these carriers showed $35.00 in Standard with Guaranteed empty');
-}
-
-console.log('\n--- 6. a genuine collision is surfaced, never resolved silently ---');
-{
-  ctx.renderRates([
-    svc('Xpo Logistics', 'Standard', 218.21, 2),
-    svc('Xpo Logistics', 'Standard', 999.99, 2),   // two products, same slot
-  ], false);
-  const html = els.rateList.innerHTML;
-  ok('the first rate is kept', html.includes('$218.21'));
+  ok('the first rate is kept', html.includes('$194.37'));
   ok('the second does not overwrite it', !html.includes('$999.99'));
   ok('the operator is told a rate is missing from the table',
-     html.includes('could not be placed in a column'),
-     'silently dropping it is how the original bug hid for a month');
+     html.includes('could not be placed in a column'));
+
+  /* The other shape of the same doubt: TWO services inside ONE offer.
+     That would mean offerId is not the unit this code assumes it is —
+     the assumption the whole rewrite rests on — so it must be reported
+     rather than quietly resolved by keeping the first. */
+  ctx.renderRates([
+    svc('Rl Carriers', 'Standard', 221.87, 1, 'rl-same'),
+    svc('Rl Carriers', 'Standard', 888.88, 1, 'rl-same'),   // same offerId
+  ], false);
+  const h2 = els.rateList.innerHTML;
+  ok('two services sharing one offerId: the first is kept',
+     h2.includes('$221.87') && !h2.includes('$888.88'));
+  ok('two services sharing one offerId is reported, not swallowed',
+     h2.includes('could not be placed in a column'),
+     'if offerId can hold two services it is not the bookable unit, and ' +
+     'every price on this screen rests on the assumption that it is');
 }
 
-console.log('\n--- 7. the toggle reflects what the data supports ---');
+console.log("\n--- 9. the toggle reflects what the data supports ---");
 {
   ctx._declaredValue = 0;
   ctx._ratesByMode   = { uninsured: { ok: true }, insured: null };
@@ -263,7 +355,7 @@ console.log('\n--- 7. the toggle reflects what the data supports ---');
   ok('with both quotes present the toggle is enabled', els.insToggle.disabled === false);
 }
 
-console.log('\n--- 8. the two quotes differ ONLY in the insurance fields ---');
+console.log("\n--- 10. the two quotes differ ONLY in the insurance fields ---");
 {
   /* Read as source: this lives inside a promise chain in goToRates() and
      cannot be invoked without standing up the whole Step 1 form. What is
@@ -298,7 +390,7 @@ console.log('\n--- 8. the two quotes differ ONLY in the insurance fields ---');
    The two assertions that matter most are the product-type ones: UPS is a
    legitimate SMALLPACK carrier, and a rule that matched on carrier alone
    would grey out every valid small-package rate we have. */
-console.log('\n--- 9. the broken UPS LTL rate is shown but not bookable ---');
+console.log("\n--- 11. the broken UPS LTL rate is shown but not bookable ---");
 {
   const ups = {
     carrier: 'UPS', serviceLevel: 'UPS Ground with Freight Pricing',

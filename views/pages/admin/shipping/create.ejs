@@ -1245,67 +1245,118 @@ function unbookableReason(rate, productType) {
 function renderRates(rates, isStub) {
   _rateMap = {};
 
-  /* ── Group by carrier, and separate SERVICES from SURCHARGES ──────
-     THE BUG THIS REPLACES, found 2026-11-30 on order #31. The old code
-     had two slots per carrier and a two-way test: service level contains
-     "guarantee" -> gtd, EVERYTHING ELSE -> std. With insurance on, WWEX
-     returns a THIRD product per offer — the insurance line — whose
-     service level is not "guaranteed", so it fell through the else and
-     OVERWROTE the real standard rate. Every carrier showed $35.00 in
-     Standard, last write winning, with no error anywhere.
+  /* ══ THE OFFER IS THE BOOKABLE UNIT ═══════════════════════════════
+     Rewritten 2026-12-01 against the first PRODUCTION response, which
+     showed the previous model was wrong at the structural level.
 
-     The tell that identifies it: the insurance product carries no
-     time-in-transit. That is what is tested here, rather than its service
-     level string, because a price with no delivery date attached is not a
-     shipping service under any naming WWEX might use — and we have never
-     seen the string itself, only its effect.
+     WWEX returns a flat list of products, each carrying an offerId. An
+     OFFER is one service product plus its own surcharges, and it is the
+     thing you book. When insurance is requested, WWEX returns the insured
+     and uninsured variant of every service as SEPARATE OFFERS:
 
-     A surcharge is ADDED to the carrier's prices rather than shown as its
-     own row, because that is what is actually charged and what SpeedShip
-     shows: on this order every carrier's insured price was exactly the
-     uninsured one plus $35.00.
+       Southeastern, insured response:
+         f88dddb0 :: Standard   $147.80
+         7a16deb0 :: Standard   $147.80 + $35 insurance   <- insured Std
+         97c91d33 :: Guaranteed $187.80
+         20d8b202 :: Guaranteed $187.80 + $35 insurance
 
-     NOTHING IS OVERWRITTEN HERE. If two products both claim the same
-     slot, the first wins and the collision is recorded, so a future
-     response shape that breaks this assumption shows up as a visible
-     warning on the row instead of a silently wrong price. */
-  var grouped = {};
-  var order   = [];
-  rates.forEach(function(r, i) {
-    var key = titleCase(strField(r.carrier)) || '—';
-    if (!grouped[key]) {
-      grouped[key] = { name: key, std: null, gtd: null, extras: 0, extraRows: [], conflicts: [] };
-      order.push(key);
+     WHAT THE PREVIOUS VERSION DID. It grouped by CARRIER and flattened
+     across offers, so it summed BOTH $35 lines into $70 and bolted that
+     onto a base rate: $217.80 on screen where the true insured Standard
+     is $182.80. It also read the duplicate service products as collisions
+     and warned about them on every carrier — the guard firing on entirely
+     legitimate data.
+
+     THE PART THAT MATTERED MORE THAN THE PRICE. The slot held the FIRST
+     matching offer, which was the UNINSURED one. So an operator ticking
+     insurance saw $217.80, and the booking sent offer f88dddb0 — the
+     offer with no insurance on it. A $3,304 load would have shipped
+     uninsured at $147.80 with $217.80 recorded against it. Wrong price,
+     wrong record, and no cover.
+
+     So: build offers first, then choose between them. Grouping by carrier
+     before the offer is assembled loses the only structure that says
+     which surcharge belongs to which service. */
+
+  /* ── PASS 1: assemble offers ─────────────────────────────────────
+     A product with no time-in-transit is a surcharge, not a service — a
+     price with no delivery date attached is not something that ships.
+     That test is on the DATA rather than the service-level string, which
+     WWEX reuses ("Standard" labels the insurance line too). */
+  var offers    = {};
+  var offerIds  = [];
+  rates.forEach(function(r) {
+    var oid = String(r.offerId || ('__no_offer_' + offerIds.length));
+    if (!offers[oid]) {
+      offers[oid] = {
+        id: oid, carrier: titleCase(strField(r.carrier)) || '—',
+        service: null, extras: 0, extraRows: [], dupes: 0,
+      };
+      offerIds.push(oid);
     }
-    var g  = grouped[key];
-    var id = 'rate-' + i;
-    _rateMap[id] = r;
-
-    var amt      = Number(r.totalCharge) || 0;
-    var hasDate  = r.transitDays !== null && r.transitDays !== undefined;
-    var hasEta   = !!r.estimatedDelivery;
-    var isService = hasDate || hasEta;
+    var o   = offers[oid];
+    var amt = Number(r.totalCharge) || 0;
+    var isService = (r.transitDays !== null && r.transitDays !== undefined)
+                 || !!r.estimatedDelivery;
 
     if (!isService) {
-      g.extras += amt;
-      g.extraRows.push({ label: strField(r.serviceLevel) || 'Additional charge', amount: amt });
+      o.extras += amt;
+      o.extraRows.push({ label: strField(r.serviceLevel) || 'Additional charge', amount: amt });
       return;
     }
-
-    var svc  = (strField(r.serviceLevel) || '').toLowerCase();
-    var slot = svc.indexOf('guarantee') !== -1 ? 'gtd' : 'std';
-    if (g[slot]) { g.conflicts.push(slot); return; }   // first wins, never overwrite
-    g[slot] = id;
+    /* Two services in one offer would mean the offerId is not the unit we
+       think it is. Keep the first, count the rest, surface it. */
+    if (o.service) { o.dupes++; return; }
+    o.service = r;
   });
 
-  /* Carry the surcharge onto every rate in the group. The confirm screen
-     and the booking both read totalCharge off the selected rate, so
-     without this the operator would approve a figure $35 below what the
-     carrier bills — the display would be right and the record wrong. */
+  /* ── PASS 2: choose one offer per carrier per column ──────────────
+     In insured mode the insured variant is what the operator asked for;
+     in uninsured mode the plain one is. Where only the wrong kind came
+     back, it is shown and labelled rather than dropped — a carrier
+     vanishing because it cannot be insured is worse than one that says
+     so. A clash between two offers of the SAME kind is a real ambiguity
+     and still warns. */
+  var wantInsured = (_insuranceMode === 'insured');
+  var grouped = {};
+  var order   = [];
+  offerIds.forEach(function(oid) {
+    var o = offers[oid];
+    if (!o.service) return;                 // surcharge-only offer: nothing to book
+    var key = o.carrier;
+    if (!grouped[key]) {
+      grouped[key] = { name: key, std: null, gtd: null, conflicts: [], uninsuredFallback: false };
+      order.push(key);
+    }
+    var g    = grouped[key];
+    var svc  = (strField(o.service.serviceLevel) || '').toLowerCase();
+    var slot = svc.indexOf('guarantee') !== -1 ? 'gtd' : 'std';
+    var cur  = g[slot];
+    if (!cur) { g[slot] = o; return; }
+
+    var curFits = (cur.extras > 0) === wantInsured;
+    var newFits = (o.extras   > 0) === wantInsured;
+    if (newFits && !curFits) { g[slot] = o; return; }   // the better match wins
+    if (curFits && !newFits) { return; }                // keep what we have
+    g.conflicts.push(slot);                             // genuinely ambiguous
+  });
+
+  /* ── PASS 3: publish the chosen offers ───────────────────────────
+     _rateMap holds the SERVICE rate of the chosen offer, so offerId and
+     offeredProductId belong to the offer actually being booked. The
+     offer's own surcharge rides along as insuranceCharge, which is what
+     the confirm screen and the booking both read. */
   order.forEach(function(key) {
     var g = grouped[key];
-    [g.std, g.gtd].forEach(function(id) {
-      if (id && _rateMap[id]) _rateMap[id].insuranceCharge = g.extras;
+    ['std', 'gtd'].forEach(function(slot) {
+      var o = g[slot];
+      if (!o) return;
+      var id = 'rate-' + slot + '-' + order.indexOf(key);
+      o.service.insuranceCharge = o.extras;
+      _rateMap[id] = o.service;
+      g[slot + 'Id'] = id;
+      if (o.dupes) g.conflicts.push(slot);
+      if (wantInsured && o.extras === 0) g.uninsuredFallback = true;
     });
   });
 
@@ -1318,7 +1369,13 @@ function renderRates(rates, isStub) {
   /* Say which quote is on screen, in words. The toggle alone is ambiguous
      once you have looked away from it — and these are prices someone is
      about to commit the business to. */
-  var totalExtras = order.reduce(function(s, k){ return s + grouped[k].extras; }, 0);
+  /* Did ANY chosen offer actually carry an insurance line? If insurance
+     was requested and none did, say so rather than printing a reassuring
+     "prices include insurance" over prices that do not. */
+  var totalExtras = order.reduce(function(s, k){
+    var g = grouped[k];
+    return s + (g.std ? g.std.extras : 0) + (g.gtd ? g.gtd.extras : 0);
+  }, 0);
   if (_insuranceMode === 'insured') {
     html += '<p class="ship-rate-mode">Prices include insurance'
       + (_declaredValue ? ' on a declared value of $' + money(_declaredValue) : '')
@@ -1342,9 +1399,15 @@ function renderRates(rates, isStub) {
 
   order.forEach(function(key) {
     var g   = grouped[key];
-    var ref = _rateMap[g.std] || _rateMap[g.gtd];
-    var blockedWhy = unbookableReason(_rateMap[g.std], _pt)
-                  || unbookableReason(_rateMap[g.gtd], _pt);
+    var ref = _rateMap[g.stdId] || _rateMap[g.gtdId];
+    var blockedWhy = unbookableReason(_rateMap[g.stdId], _pt)
+                  || unbookableReason(_rateMap[g.gtdId], _pt);
+    /* The surcharge belongs to the chosen OFFER, not to the carrier.
+       Read it off whichever offer is on screen rather than summing
+       across a carrier's offers — that sum was the 2026-12-01 bug. */
+    var shownOffer = g.std || g.gtd;
+    var offExtras  = shownOffer ? shownOffer.extras : 0;
+    var offRows    = shownOffer ? shownOffer.extraRows : [];
     var transit  = ref && ref.transitDays ? ref.transitDays + ' day' + (ref.transitDays !== 1 ? 's' : '') : '';
     var delivery = ref && ref.estimatedDelivery ? fmtDate(ref.estimatedDelivery) : '';
 
@@ -1377,10 +1440,18 @@ function renderRates(rates, isStub) {
       + (delivery ? '<span class="ship-rate-meta-item">' + calSvg   + ' ' + delivery + '</span>' : '')
       + '</div>'
       + cwHtml
-      + (g.extras
-          ? '<div class="ship-rate-extra">+ $' + money(g.extras) + ' '
-            + esc(g.extraRows.map(function(x){ return x.label; }).join(', '))
+      + (offExtras
+          ? '<div class="ship-rate-extra">+ $' + money(offExtras) + ' '
+            + esc(offRows.map(function(x){ return x.label; }).join(', '))
             + ' — included in the prices shown</div>'
+          : '')
+      /* Insurance was asked for and this carrier returned no insured
+         offer. Shown and labelled, not dropped: a carrier disappearing
+         because it cannot be insured is worse than one that says so. */
+      + (g.uninsuredFallback
+          ? '<div class="ship-rate-warn">&#9888; This carrier returned no insured '
+            + 'rate. The prices below EXCLUDE insurance — booking this means '
+            + 'carrier limited liability only.</div>'
           : '')
       /* A collision means WWEX sent two products we both read as the same
          service level. One of them is NOT on screen. Say so rather than
@@ -1422,12 +1493,12 @@ function renderRates(rates, isStub) {
     }
 
     html += '<div class="ship-rate-col-std">'
-      + (g.std ? priceBtn(g.std, '') : '<span class="ship-rate-na">—</span>')
+      + (g.stdId ? priceBtn(g.stdId, '') : '<span class="ship-rate-na">—</span>')
       + '</div>';
 
     html += '<div class="ship-rate-col-gtd">'
-      + (g.gtd ? priceBtn(g.gtd, ' ship-rate-btn--gtd')
-               : '<span class="ship-rate-na ship-rate-na--gtd">Not available</span>')
+      + (g.gtdId ? priceBtn(g.gtdId, ' ship-rate-btn--gtd')
+                 : '<span class="ship-rate-na ship-rate-na--gtd">Not available</span>')
       + '</div>';
 
     html += '</div>'; /* ship-rate-row */
