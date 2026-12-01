@@ -5,6 +5,53 @@
 
 ---
 
+## Shipment Date no longer defaults to tomorrow after 7pm
+**Date:** 2026-12-01
+
+**The bug.** The shipping form defaulted its Shipment Date with
+`new Date().toISOString().split('T')[0]` — **UTC**. On EST (UTC−5) the UTC
+calendar date rolls at **7:00pm local**, so anyone setting up a shipment in the
+evening got **tomorrow** pre-filled. That field drives both the rate WWEX
+quotes and the pickup it is asked to make.
+
+BVO closes at 5:30pm, so the live margin was **90 minutes** — not the four
+hours a −4 offset would suggest; December is EST, −5. Safe on an ordinary day,
+and silently wrong on a holiday catch-up evening. Fixed rather than lived with,
+at the owner's call.
+
+**Two instances, not one.** The server-rendered default (`create.ejs:128`) and
+a client-side fallback used for the pickup date when Step 1 is blank
+(`create.ejs`, the confirm-step builder). Both had the identical defect.
+
+**Server-local time is not the fix.** It looks correct on a developer machine
+in Eastern and is still UTC on the Hostinger box — the same bug wearing a
+disguise. The zone is therefore **named**: `carrierRules.todayInTz()`, defaulting
+to `America/New_York`. That module already owns `TZ_BY_STATE`, `DEFAULT_TZ` and
+`_localNow()`; a second date helper elsewhere would have been the thing to
+avoid. Client-side the browser *is* the operator's machine, so `todayLocal()`
+reads local parts and no zone needs naming.
+
+**Verification.** `gate_ship_date_default.js` **freezes the clock** at 8:30pm
+EST and asserts the answer is still that day — the defect is invisible at every
+hour a test suite normally runs, so a gate that did not travel in time could
+not see it. 16 assertions, including 12:01am (genuinely tomorrow) and a summer
+instant where EDT and a hardcoded −5 diverge.
+
+**The mutation harness found two holes in that gate**, both mine:
+
+- *Server-local instead of a named zone* passed, because this sandbox's local
+  zone happened to agree with Eastern at the test instant. Fixed by asserting
+  that **three zones give different answers** — a function ignoring its argument
+  returns the same string three times, whatever the host clock says.
+- *A hardcoded −5 offset* passed, because at 01:30 UTC both −4 and −5 land on
+  1 July. Fixed by moving the summer instant to 04:30 UTC, where they diverge.
+
+8 mutations, all caught after those repairs.
+
+**No schema, no migration, no dependency.** Three files.
+
+---
+
 ## Rate Shop: the OFFER is the bookable unit — insured bookings were shipping uninsured
 **Date:** 2026-12-01
 

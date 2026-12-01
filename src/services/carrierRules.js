@@ -174,11 +174,33 @@ async function getPackInstructions(scac) {
   }));
 }
 
+/**
+ * Today's calendar date in a given IANA zone, as 'YYYY-MM-DD'.
+ *
+ * ADDED 2026-12-01. The shipping form defaulted its Shipment Date with
+ * `new Date().toISOString().split('T')[0]`, which is UTC. On EST (UTC-5)
+ * that rolls to tomorrow at 7pm local, so anyone setting up a shipment in
+ * the evening got TOMORROW pre-filled — a date nobody chose, on the field
+ * that drives both the rate and the pickup WWEX is asked to make.
+ *
+ * Server-local time is not the answer either: the host's clock is its own
+ * business and is usually UTC, which would reintroduce the same bug while
+ * looking fixed. The zone is therefore named explicitly.
+ *
+ * Lives here because this module already owns the timezone table and
+ * _localNow(); a second date helper elsewhere would be the thing to avoid.
+ */
+function todayInTz(tz = DEFAULT_TZ) {
+  return _localNow(tz).date;
+}
+
 module.exports = {
   getRulesForScacs,
   getBookingWarnings,
   getPackInstructions,
   isUnverifiedScac,
+  todayInTz,
+  DEFAULT_TZ,
   // exported for tests
   _toMinutes,
   _localNow,

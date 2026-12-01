@@ -306,6 +306,10 @@ async function createForm(req, res) {
     orderId,
     defaultType:         'LTL',
     pickupAddresses,
+    /* Computed here, not in the template. The view used to call
+       new Date().toISOString() — UTC — so an evening shipment set-up
+       pre-filled TOMORROW's date. See carrierRules.todayInTz(). */
+    defaultShipDate:     carrierRules.todayInTz(),
   });
 }
 

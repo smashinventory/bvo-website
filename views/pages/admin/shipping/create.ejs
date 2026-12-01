@@ -125,7 +125,15 @@ const meta = orderMeta           || null;
         <div class="adm-field"><label>State</label><input id="orig_state" type="text" class="adm-input" value="GA" maxlength="2" style="text-transform:uppercase"></div>
         <div class="adm-field"><label>ZIP</label><input id="orig_zip" type="text" class="adm-input" value="30066"></div>
         <div class="adm-field adm-field--full"><label>Address 2 <small style="color:#718096;font-weight:400">(optional)</small></label><input id="orig_address2" type="text" class="adm-input" placeholder="Suite, dock, building"></div>
-        <div class="adm-field"><label>Shipment Date</label><input id="shipmentDate" type="date" class="adm-input" value="<%= new Date().toISOString().split('T')[0] %>"></div>
+        <%# Shipment Date. The value comes from the controller via
+            carrierRules.todayInTz(), NOT from new Date().toISOString() —
+            that is UTC, and on EST it rolls to tomorrow at 7pm local, so an
+            evening set-up pre-filled a date nobody chose on the field that
+            drives both the rate and the pickup WWEX is asked to make.
+            The fallback keeps the field usable if the local is ever absent;
+            it is deliberately empty rather than a guessed date, because a
+            blank date is obvious and a wrong one is not. %>
+        <div class="adm-field"><label>Shipment Date</label><input id="shipmentDate" type="date" class="adm-input" value="<%= typeof defaultShipDate !== 'undefined' ? defaultShipDate : '' %>"></div>
         <div class="adm-field">
           <label>Pickup / Limited Access Location Type</label>
           <%# ADDED 2026-08-31 — SpeedShip has a separate location type for pickup
@@ -1509,6 +1517,19 @@ function renderRates(rates, isStub) {
   syncInsuranceToggle();
 }
 
+/* Today's calendar date on THIS machine, as 'YYYY-MM-DD'.
+   Built from local parts on purpose. new Date().toISOString() is UTC, and
+   on EST that rolls over at 7pm local — an evening booking would take
+   tomorrow's date without anyone choosing it. The server-side counterpart
+   is carrierRules.todayInTz(). */
+function todayLocal() {
+  var d = new Date();
+  var m = String(d.getMonth() + 1);
+  var day = String(d.getDate());
+  return d.getFullYear() + '-' + (m.length < 2 ? '0' + m : m)
+                         + '-' + (day.length < 2 ? '0' + day : day);
+}
+
 /* Money with cents, used everywhere a figure is shown or compared. */
 function money(n) {
   return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1696,7 +1717,12 @@ function buildConfirmStep() {
   html += '</div>';
 
   // References + Pickup card
-  var today = new Date().toISOString().split('T')[0];
+  /* Local parts, not toISOString(). Same UTC rollover as the server-side
+     default had: after 7pm EST this returned TOMORROW, which would have
+     been used as the pickup date whenever Step 1 was left blank. Here the
+     browser IS the operator's machine, so its own calendar date is the
+     right answer and no timezone needs naming. */
+  var today = todayLocal();
   html += '<div class="admin-card">';
   html += '<div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#718096;margin-bottom:8px">References &amp; Pickup</div>';
   html += '<div style="margin-bottom:5px"><span style="font-size:.78rem;color:#718096">Ref 1: </span><span style="font-weight:600;font-size:.88rem">' + (val('ref1')||'—') + '</span></div>';
