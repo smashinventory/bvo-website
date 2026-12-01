@@ -10,7 +10,29 @@
 
 ## Note on the portal URL
 
-The live portal is **`www.speedship.com`** (auth at `auth.speedship.com`), not `speedship.wwex.com` as recorded in SHIPPING_WWEX_BRIEF.md. The API base (`speedship.wwex.com/svc`) is separate from the customer UI host and is unaffected.
+The live portal is **`www.speedship.com`** (auth at `auth.speedship.com`), not `speedship.wwex.com` as recorded in SHIPPING_WWEX_BRIEF.md.
+
+> ### ⚠️ CORRECTION, 2026-11-30 — the next sentence used to be wrong
+>
+> This note originally continued: *"The API base (`speedship.wwex.com/svc`) is
+> separate from the customer UI host and is unaffected."* **It is not
+> unaffected.** WWEX confirmed on 2026-11-30 that the production API base is
+> `https://www.speedship.com/svc` — the same host as the portal. There is no
+> `speedship.wwex.com` API.
+>
+> The reasoning that produced the wrong conclusion is worth keeping, because
+> it is the kind that looks careful: having spotted that the portal host
+> differed from what was recorded, it assumed the API host must be a separate
+> concern and stopped. It did not check. The evidence to check against was
+> already in this repo — `WWEX_SUPPORT_REQUEST.md` records a working
+> `POST https://www.speedship.com/svc/setAlertFlow` returning 200.
+>
+> Cost: nothing, by luck. `WWEX_ENV` had never left `staging`, so the wrong
+> constant was never executed. The first production call would have failed at
+> an unreachable host and read as a credentials problem, on cutover day.
+>
+> `gate_wwex_endpoints.js` now resolves all three endpoints in both
+> environments and asserts them as exact strings.
 
 Re-confirmed this session: Angular Material `mat-select` will not open via programmatic click. Location Type option values could not be read from the UI and must be resolved from the API/Postman side.
 

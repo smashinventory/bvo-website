@@ -5,6 +5,63 @@
 
 ---
 
+## WWEX production API base was wrong — corrected before the cutover
+**Date:** 2026-11-30
+
+**The defect.** `wwexService.js` had the production API base as
+`https://speedship.wwex.com/svc`, derived by dropping the `staging-` prefix
+from the staging host. **Production is `https://www.speedship.com/svc`** — a
+different domain. WWEX confirmed it when they sent the production credentials.
+
+**It had been wrong since the integration was written.** `WWEX_ENV` has never
+left `staging`, so that branch was never executed. The first production call
+would have failed at an unreachable host — and because the auth step runs
+first and shares the same cutover, it would have read as a **credentials
+problem**: the wrong thing to debug, on cutover day, with freight waiting.
+
+**The evidence was already in this repo.** `WWEX_SUPPORT_REQUEST.md` records a
+working `POST https://www.speedship.com/svc/setAlertFlow` returning 200.
+`SHIPPING_GAP_ANALYSIS.md` noted the portal host differed from what was
+recorded, then concluded *"the API base is separate from the customer UI host
+and is unaffected"* — and stopped. That note has been corrected in place with
+the reasoning left visible, because it is the kind of mistake that looks
+careful: it spotted the discrepancy, formed a plausible explanation, and never
+checked it against the 200 sitting two documents away.
+
+The other two values WWEX supplied were already right: token URL
+`https://auth.wwex.com/oauth/token`, audience `wwex-apig`.
+
+**What changed.** The one constant, plus a new frozen `exports.endpoints`
+carrying `{ env, authBase, apiBase, audience }` — hosts only, no secret. It is
+exported because a constant read solely by the module that defines it cannot
+be checked from outside without re-implementing its ternaries, and a gate that
+re-implements the thing it checks agrees with the bug. That is precisely how
+this sat unnoticed.
+
+**Verification.** `gate_wwex_endpoints.js` loads the service **twice, once per
+environment**, and asserts all three endpoints as exact strings — a "contains
+speedship" check would have passed on the wrong host. 18 assertions. It also
+holds the safe default: an unset, mis-cased (`Production`) or abbreviated
+(`prod`) value must resolve to **staging**, never production.
+`mutate_wwex_endpoints.sh` reintroduces 9 wrong states — the original host
+first, plus the no-www and trailing-slash near-misses, a staging audience on
+the production branch, and the dangerous direction: staging pointed at the
+production API, where a "test" booking dispatches a real carrier. All 9 caught.
+
+**No schema, no migration, no dependency.** Two docs and one constant.
+
+**📌 The flip itself is still a manual step** — `WWEX_ENV=production` plus the
+production client ID and secret in the Hostinger `.env`. Credentials never
+pass through this repo or this chat. Once set, the red PRODUCTION banner
+replaces the orange STAGING one, and **bookings dispatch real carriers and
+bill the account**.
+
+**📌 Known red, pre-existing:** `gate_cutover_config.js` — unrelated to this,
+red before it (hardcoded host literals in `tradeController.js`,
+`cartRecovery.js`, `stockNotify.js`, `unsubscribeToken.js`).
+
+---
+
 ## Rate Shop: WWEX's broken UPS LTL rate is shown but cannot be booked
 **Date:** 2026-11-30
 

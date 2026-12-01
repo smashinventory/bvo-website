@@ -30,7 +30,7 @@ Entry point: `/admin/shipping/create` (or `/admin/shipping/create?orderId=123` t
 |------|-------|
 | Auth URL (prod) | `https://auth.wwex.com/oauth/token` |
 | Auth URL (staging) | `https://auth.staging-wwex.com/oauth/token` |
-| API base (prod) | `https://speedship.wwex.com/svc` |
+| API base (prod) | `https://www.speedship.com/svc` ⚠️ **not** `speedship.wwex.com` — corrected 2026-11-30, see below |
 | API base (staging) | `https://speedship.staging-wwex.com/svc` |
 | Auth type | `client_credentials` (Auth0) |
 | Audience (prod) | `wwex-apig` |

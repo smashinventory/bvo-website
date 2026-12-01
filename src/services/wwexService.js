@@ -5,7 +5,10 @@
  * Worldwide Express (WWEX) SpeedShip V4 API client.
  *
  * Auth:  POST https://auth.{env}-wwex.com/oauth/token  (client_credentials)
- * Flows: POST https://speedship.{env}-wwex.com/svc/{flowName}
+ * Flows: staging    POST https://speedship.staging-wwex.com/svc/{flowName}
+ *        production POST https://www.speedship.com/svc/{flowName}
+ *        (NOT speedship.wwex.com — production is a different domain, not the
+ *         staging host with the prefix dropped. Confirmed by WWEX 2026-11-30.)
  *
  * Required .env vars (add to server — never in chat):
  *   WWEX_CLIENT_ID       — from WWEX (may differ per product type; use LTL creds if one pair)
@@ -36,11 +39,37 @@ const AUTH_BASE = WWEX_ENV === 'production'
   ? 'https://auth.wwex.com'
   : 'https://auth.staging-wwex.com';
 
+/* ⚠️ PRODUCTION BREAKS THE STAGING PATTERN. Staging is
+   speedship.staging-wwex.com; production is NOT speedship.wwex.com, it is
+   www.speedship.com — a different domain, confirmed by WWEX 2026-11-30.
+   Do not "tidy" these two into one interpolated {env} string.
+
+   CORRECTED 2026-11-30, and we had the evidence ourselves before WWEX sent
+   it. docs/briefs/WWEX_SUPPORT_REQUEST.md records a working
+   POST https://www.speedship.com/svc/setAlertFlow returning 200, and
+   SHIPPING_GAP_ANALYSIS.md noted the portal lives on www.speedship.com but
+   concluded "the API base is separate from the customer UI host and is
+   unaffected". That conclusion was wrong. The old value had never been
+   exercised, because WWEX_ENV has been 'staging' since the integration was
+   built — so the first production call would have failed at an unreachable
+   host and read as a credentials problem. */
 const API_BASE = WWEX_ENV === 'production'
-  ? 'https://speedship.wwex.com/svc'
+  ? 'https://www.speedship.com/svc'
   : 'https://speedship.staging-wwex.com/svc';
 
 const AUDIENCE = WWEX_ENV === 'production' ? 'wwex-apig' : 'staging-wwex-apig';
+
+/* The three resolved endpoints, exported for the gate and for diagnosis.
+   Exported rather than asserted in place because a constant that is only
+   ever read by the module that defines it cannot be checked from outside
+   without re-implementing the ternaries — which is how the wrong host sat
+   here unnoticed. Carries no secret: hosts and audience only. */
+exports.endpoints = Object.freeze({
+  env:      WWEX_ENV,
+  authBase: AUTH_BASE,
+  apiBase:  API_BASE,
+  audience: AUDIENCE,
+});
 
 /* ── Credential detection ─────────────────────────────────────── */
 const HAS_CREDS = !!(process.env.WWEX_CLIENT_ID && process.env.WWEX_CLIENT_SECRET);
