@@ -133,7 +133,24 @@ function statusLabel(s) {
           <% } %>
         </td>
         <td style="font-size:.85rem"><%= s.est_delivery ? new Date(s.est_delivery).toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '—' %></td>
-        <td style="text-align:right;font-size:.85rem"><%= s.total_charge ? '$'+Number(s.total_charge).toLocaleString('en-US',{minimumFractionDigits:2}) : '—' %></td>
+        <%# Billed total, with the freight/insurance split underneath when it
+            was recorded. ADDED 2026-12-01 alongside the columns.
+
+            The split is only shown when insurance_charge is a POSITIVE
+            number. Rows booked before the migration have NULL and get the
+            total alone — which is honest; we do not know their split and
+            must not imply a zero. An insured shipment that happened to cost
+            nothing extra also shows nothing, which is correct: there is no
+            split to report. %>
+        <td style="text-align:right;font-size:.85rem">
+          <%= s.total_charge ? '$'+Number(s.total_charge).toLocaleString('en-US',{minimumFractionDigits:2}) : '—' %>
+          <% if (Number(s.insurance_charge) > 0) { %>
+          <div style="color:#718096;font-size:.72rem;white-space:nowrap">
+            $<%= Number(s.freight_charge).toLocaleString('en-US',{minimumFractionDigits:2}) %> freight
+            + $<%= Number(s.insurance_charge).toLocaleString('en-US',{minimumFractionDigits:2}) %> ins
+          </div>
+          <% } %>
+        </td>
         <td>
           <span class="ship-status-badge" style="background:<%= color %>20;color:<%= color %>;border:1px solid <%= color %>40">
             <%= statusLabel(s.status) %>

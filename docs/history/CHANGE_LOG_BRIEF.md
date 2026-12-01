@@ -5,6 +5,67 @@
 
 ---
 
+## shipments: the freight / insurance split is recorded, not just the total
+**Date:** 2026-12-01
+
+**⚠️ THIS ONE HAS AN ORDER. Run the SQL migration BEFORE the code deploys.**
+The INSERT names the three new columns; against a table that does not have
+them yet, every booking fails with *Unknown column 'freight_charge'*. The
+migration is harmless on its own — nothing reads the columns until the code
+lands — so running it early is free and running it late breaks bookings.
+
+**Why.** `total_charge` holds the billed figure and **cannot be decomposed
+afterwards**. We have one observation — $3,304.55 declared → $35.00 — which
+fits a flat fee *and* a ~1.06% rate equally well. If it is a rate, subtracting
+a remembered $35 gives a wrong freight figure on every other declared value.
+These columns are how we find out which it is.
+
+The booking endpoint has been *sending* `freightCharge`, `insuranceCharge` and
+`insured` since 551c17b; they were accepted and dropped for want of anywhere
+to put them.
+
+**What changed.** `migrations/2026-12-01_shipment_charge_split.sql` adds three
+nullable columns; `shipments_table.sql` gains them too so the canonical CREATE
+does not drift; the controller binds them; the shipments list shows the split
+under the total. `SELECT s.*` already carried them, so no query changed.
+
+**NULL is not zero.** Rows booked before today get NULL — "not recorded" —
+which is distinct from `0.00`, "the carrier charged nothing". The controller
+coerces absent fields to NULL rather than 0, and the list view shows the split
+only when `insurance_charge > 0`, so a pre-migration row renders the total
+alone instead of "$NaN freight".
+
+**Verification.** `gate_shipment_charge_split.js` **parses the real INSERT**
+and compares three numbers that must agree: columns listed (35), placeholders
+plus `NOW()` literals (33 + 2), and the length of the values array (33). It
+also asserts position, not just presence — mysql2 binds positionally, so a
+swap writes freight into the insurance column with every count still correct.
+28 assertions.
+
+That count mattered: **while writing this the placeholder count was briefly
+wrong**, and only counting found it. My first attempt at counting was also
+wrong — it truncated at the `)` inside `NOW()` and reported 33 where the truth
+was 35.
+
+**The harness found two more holes, both mine:**
+
+- *Absent `insuranceCharge` collapsing to 0* passed, because only the
+  **freight** expression was being exercised. They are separate lines of code
+  and are now asserted separately.
+- *A `NOT NULL` column in the migration* passed, because the check was
+  `/ADD COLUMN[^,;]*NOT NULL/` — and `DECIMAL(10,2)` contains a comma, so the
+  character class stopped dead and the pattern could never match anything.
+  Replaced with a plain absence check, which is true here and unbreakable.
+
+9 mutations, all caught after those repairs — including dropping one
+placeholder, swapping two columns, and leaving `shipments_table.sql` out of
+step with the ALTER, which is precisely how the `status` ENUM mismatch
+happened.
+
+**Rollback:** `DROP COLUMN` ×3, written into the migration file.
+
+---
+
 ## Shipment Date no longer defaults to tomorrow after 7pm
 **Date:** 2026-12-01
 

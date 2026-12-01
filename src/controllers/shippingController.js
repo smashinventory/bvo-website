@@ -741,6 +741,22 @@ async function bookShipment(req, res) {
       carrierScac       = '',   // WWEX primaryVendor.scac — the carrier_rules join key
       serviceLevel      = '',
       totalCharge       = 0,
+      /* The split behind totalCharge. The client has sent these since
+         2026-11-30; until the 2026-12-01 migration there was nowhere to
+         put them and they were silently dropped.
+
+         totalCharge stays the billed figure and is what every existing
+         report reads. These decompose it, because the split cannot be
+         recovered later: one observation ($3,304.55 declared -> $35.00)
+         fits both a flat fee and a ~1.06% rate, and subtracting a
+         remembered $35 would be wrong on every other declared value.
+
+         Defaulting to null, not 0. A booking from an older client that
+         does not send them must record "not known" rather than claim the
+         shipment carried no insurance. */
+      freightCharge     = null,
+      insuranceCharge   = null,
+      insured           = null,
       estimatedDelivery = null,   // from the selected rate — stored as est_delivery
       schedulePickup  = false,
       pickupDate      = null,
@@ -925,12 +941,13 @@ async function bookShipment(req, res) {
       `INSERT INTO shipments
          (order_id, pickup_address_id, pickup_nickname,
           product_transaction_id, offer_id, product_type, bol_number, pro_number,
-          bol_url, carrier, carrier_scac, service_level, total_charge, status,
+          bol_url, carrier, carrier_scac, service_level, total_charge,
+          freight_charge, insurance_charge, insured, status,
           ship_date, est_delivery, pickup_txn_id,
           origin_company, origin_city, origin_state, origin_zip,
           dest_company, dest_name, dest_address1, dest_city, dest_state, dest_zip,
           dest_phone, dest_email, pickup_confirmation, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, NOW(), NOW())`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, NOW(), NOW())`,
       [
         orderId || null,
         /* WHICH saved pickup address this was collected from.
@@ -953,6 +970,12 @@ async function bookShipment(req, res) {
         (carrierScac || '').toUpperCase() || null,
         serviceLevel,
         totalCharge,
+        /* Number() or null — never 0 by accident. An absent field must
+           store NULL ("not recorded"), which is distinguishable from a
+           carrier that charged nothing. */
+        (freightCharge   === null || freightCharge   === undefined) ? null : Number(freightCharge),
+        (insuranceCharge === null || insuranceCharge === undefined) ? null : Number(insuranceCharge),
+        (insured         === null || insured         === undefined) ? null : (insured ? 1 : 0),
         'booked',
         pDate,                                    // ship_date — the real pickup date
         estimatedDelivery || null,                // est_delivery — from the selected rate

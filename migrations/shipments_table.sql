@@ -29,6 +29,25 @@ CREATE TABLE IF NOT EXISTS shipments (
   service_level           VARCHAR(100) NULL,
   total_charge            DECIMAL(10,2) NULL,
 
+  -- The freight / insurance split. ADDED 2026-12-01 — see
+  -- migrations/2026-12-01_shipment_charge_split.sql, which is the ALTER to
+  -- run against an EXISTING database. These three lines exist so this file
+  -- stays the truth for a FRESH one. Keeping both in step is deliberate:
+  -- the status column below records what happened the last time this file
+  -- and production disagreed.
+  --
+  -- total_charge remains the billed figure (freight + insurance). These do
+  -- not replace it; they decompose it, because the split cannot be
+  -- recovered afterwards without knowing whether insurance is a flat fee
+  -- or a rate on declared value — which we do not yet know.
+  --
+  -- NULL means "not recorded", and is what every row booked before
+  -- 2026-12-01 carries. It is NOT the same as 0.00, which means the
+  -- carrier charged nothing.
+  freight_charge          DECIMAL(10,2) NULL,
+  insurance_charge        DECIMAL(10,2) NULL,
+  insured                 TINYINT(1)    NULL,
+
   -- ⚠️ THIS IS AN ENUM IN PRODUCTION, NOT A VARCHAR.
   -- This file previously declared VARCHAR(30), which does not match the live
   -- table. The distinction matters: writing a value outside an ENUM does NOT
