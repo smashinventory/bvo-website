@@ -48,8 +48,49 @@ const JMV = 'James Martin Vanities';
 const CABINET_TYPES  = ['Single Sink Cabinet Only', 'Double Sink Cabinet Only'];
 const WITH_TOP_TYPES = ['Single Sink Vanity With Top', 'Double Sink Vanity With Top'];
 
-/* Tops sold on their own. The 25 years explicitly does not reach them. */
-const TOP_TYPES = ['Stone Top', 'Composite Top'];
+/* ⚠️ CORRECTED 2026-12-04, AFTER THE FIRST VERSION SHIPPED TOO NARROW.
+ *
+ * v1 covered cabinets and vanities-with-tops and nothing else, so 14 of 60
+ * sampled James Martin products showed no warranty at all — mirrors, linen
+ * cabinets and console vanities among them. That under-claimed on roughly a
+ * quarter of the brand, including the mirrors and linen cabinets the
+ * "Complete the Look" strip pushes people toward.
+ *
+ * The document does not say "vanities". It says "James Martin Vanities
+ * PRODUCTS are warrantied ... for twenty-five (25) years", with one carve-out
+ * for stone tops. So the covered set is nearly everything.
+ *
+ * ⚠️ BUT NOT A BLANKET DEFAULT-ALLOW, which was the obvious next move and is
+ * wrong. The importer's own type map can emit 'MAP Price', 'MSRP', 'Product
+ * Name' and 'General Products' — spreadsheet header rows and catch-alls that
+ * reach the column as real values. Defaulting unknown types to "covered"
+ * would print a 25-year warranty on those. The list stays explicit and
+ * unknown still fails closed to silence; it is simply the RIGHT list now.
+ * Every value below is taken from CATEGORY_TYPE_MAP and the productType
+ * assignments in src/jobs/importJamesMartinFeed.js. */
+const COVERED_PLAIN = [
+  'Single Sink Cabinet Only', 'Double Sink Cabinet Only',
+  'Single Sink Console',      'Double Sink Console',
+  'Mirror', 'Medicine Cabinet', 'Linen Cabinet', 'Side Cabinet',
+  'Storage Cabinet', 'Shelf', 'Hutch', 'Drawer Unit', 'Bench',
+  'Metal Base', 'Pedestal Sink', 'Pull',
+];
+
+/* Covered, but the top they ship with is not. These need the caveat.
+   'Vanity' is the importer's generic fallback and may or may not include a
+   top, so it takes the caveated form — the caveat is true either way. */
+const COVERED_WITH_CAVEAT = WITH_TOP_TYPES.concat(['Vanity']);
+
+/* Stone and surface products. The 25 years explicitly does not reach them.
+   Backsplashes are here deliberately: they are cut from the same stone and
+   composite as the tops, so claiming the furniture warranty on one would be
+   the stone-top error wearing a different product_type. */
+const TOP_TYPES = ['Stone Top', 'Composite Top', 'Vanity Top',
+                   'Countertop Unit', 'Backsplash'];
+
+/* Belt and braces for values nobody has added yet. A future 'Quartz Top' or
+   'Counter Insert' must fail to silence even if someone forgets this file. */
+const TOP_PATTERN = /\btops?\b|counter|backsplash|splash/i;
 
 const JMV_TERM = '25-Year Manufacturer Warranty';
 
@@ -67,17 +108,12 @@ function forProduct(product) {
 
   if (brand !== JMV) return null;
 
-  if (CABINET_TYPES.includes(type)) {
-    return {
-      term:   JMV_TERM,
-      scope:  'James Martin covers defects in material and workmanship for 25 years ' +
-              'from purchase, for residential use.',
-      caveat: null,
-      href:   '/pages/returns-policy#warranty',
-    };
-  }
-
-  if (WITH_TOP_TYPES.includes(type)) {
+  /* ⚠️ ORDER MATTERS. 'Single Sink Vanity With Top' contains the word "Top"
+     and would be caught by TOP_PATTERN below, so the covered-with-caveat
+     case has to be answered BEFORE any exclusion runs. Reversing these two
+     blocks silently removes the warranty from every vanity sold with a top —
+     the largest covered group in the catalogue. */
+  if (COVERED_WITH_CAVEAT.includes(type)) {
     return {
       term:   JMV_TERM,
       scope:  'James Martin covers defects in material and workmanship on the vanity ' +
@@ -90,9 +126,25 @@ function forProduct(product) {
     };
   }
 
-  /* Tops on their own, and anything whose product_type we do not recognise.
-     Both get silence rather than a guess. */
-  if (TOP_TYPES.includes(type)) return null;
+  /* Stone and surface products — the one carve-out in the document. The
+     named list and the pattern are both checked: the list is the truth for
+     today's values, the pattern catches a value added later by someone who
+     did not read this file. */
+  if (TOP_TYPES.includes(type) || TOP_PATTERN.test(type)) return null;
+
+  if (COVERED_PLAIN.includes(type)) {
+    return {
+      term:   JMV_TERM,
+      scope:  'James Martin covers defects in material and workmanship for 25 years ' +
+              'from purchase, for residential use.',
+      caveat: null,
+      href:   '/pages/returns-policy#warranty',
+    };
+  }
+
+  /* Unknown, blank, and the importer's non-product values — 'MAP Price',
+     'MSRP', 'Product Name', 'General Products', 'Sample'. All fail closed to
+     silence. This is why the covered set is a LIST and not a default. */
   return null;
 }
 
@@ -100,7 +152,12 @@ function forProduct(product) {
    gate to prove the stone-top case is excluded on purpose and not by the
    accident of an unrecognised string. */
 function isExcludedTop(product) {
-  return !!product && TOP_TYPES.includes(String(product.product_type || '').trim());
+  if (!product) return false;
+  const type = String(product.product_type || '').trim();
+  /* Mirrors forProduct's order: a vanity WITH a top is covered, not excluded,
+     even though its name contains the word. */
+  if (COVERED_WITH_CAVEAT.includes(type)) return false;
+  return TOP_TYPES.includes(type) || TOP_PATTERN.test(type);
 }
 
 module.exports = {
@@ -108,4 +165,8 @@ module.exports = {
   isExcludedTop,
   JMV, JMV_TERM,
   CABINET_TYPES, WITH_TOP_TYPES, TOP_TYPES,
+  COVERED_PLAIN, COVERED_WITH_CAVEAT, TOP_PATTERN,
+  /* The importer's non-product values. Exported so the gate can assert they
+     stay uncovered rather than restating the list and drifting from it. */
+  NON_PRODUCT_TYPES: ['MAP Price', 'MSRP', 'Product Name', 'General Products', 'Sample'],
 };

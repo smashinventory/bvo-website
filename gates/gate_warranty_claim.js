@@ -63,11 +63,68 @@ ok('a vanity WITH a top carries the stone caveat', !!withTop && !!withTop.caveat
 ok('its scope sentence says the cover is on the vanity', !!withTop && /vanity/i.test(withTop.scope),
    'the scope must name what is covered, not just assert a number');
 
-/* The two that must produce silence. Null here is a decision, not an
-   oversight — see the util's header. */
+/* ⚠️ COVERAGE. v1 of this util covered cabinets and vanities-with-tops and
+   nothing else, so 14 of 60 sampled James Martin products showed no warranty
+   — mirrors, linen cabinets and console vanities among them. The document
+   says "James Martin Vanities PRODUCTS", not "vanities", with one carve-out
+   for stone tops. These assertions exist so the covered set cannot quietly
+   shrink back. */
+for (const t of W.COVERED_PLAIN) {
+  const r = jmv(t);
+  ok(`"${t}" is covered, with no top caveat`,
+     !!r && /\b25\b/.test(r.term) && r.caveat === null,
+     r ? `caveat was ${JSON.stringify(r.caveat)}` : 'no warranty returned for a covered product');
+}
+ok('mirrors and linen cabinets are covered',
+   !!jmv('Mirror') && !!jmv('Linen Cabinet'),
+   'these are James Martin products and the document covers them');
+ok('console vanities are covered',
+   !!jmv('Single Sink Console') && !!jmv('Double Sink Console'),
+   'console vanities were silently uncovered in v1');
+ok('CABINET_TYPES is a subset of the covered set',
+   W.CABINET_TYPES.every(t => W.COVERED_PLAIN.includes(t)),
+   'a cabinet type exists that the covered list does not include');
+
+/* The carve-out. Null here is a decision, not an oversight. */
 for (const t of W.TOP_TYPES) {
-  ok(`a "${t}" sold on its own gets NO warranty claim`, jmv(t) === null,
-     'the 25 years explicitly does not reach tops; printing it here is a false claim');
+  ok(`a "${t}" gets NO warranty claim`, jmv(t) === null,
+     'the 25 years explicitly does not reach stone and surface products');
+}
+/* ⚠️ THE ORDER TRAP. 'Single Sink Vanity With Top' matches TOP_PATTERN. If
+   the exclusion runs before the covered-with-caveat branch, every
+   vanity-with-top silently loses its warranty — the largest covered group in
+   the catalogue, failing invisibly. */
+for (const t of W.WITH_TOP_TYPES) {
+  const r = jmv(t);
+  ok(`"${t}" survives the top-pattern exclusion`, !!r && !!r.caveat,
+     'the exclusion is being applied before the covered case — check the order in forProduct');
+}
+/* ⚠️ WHAT TOP_PATTERN IS ACTUALLY FOR, established by the mutation harness.
+   Asserting that an unlisted 'Quartz Top' returns null proves NOTHING about
+   the pattern: anything absent from COVERED_PLAIN already falls through to
+   the closing `return null`. Neutering TOP_PATTERN entirely left the gate
+   green, because the fail-closed default was doing the work.
+   The pattern's real job is to survive somebody ADDING a surface type to the
+   covered list — the one path where fail-closed cannot save us. So the test
+   has to put it there first. COVERED_PLAIN is exported by reference, which
+   is what makes this reach the real decision rather than a copy. */
+for (const t of ['Quartz Top', 'Counter Insert', 'Backsplash Panel']) {
+  W.COVERED_PLAIN.push(t);
+  const got = jmv(t);
+  W.COVERED_PLAIN.pop();
+  ok(`"${t}" stays excluded even when wrongly added to the covered list`,
+     got === null,
+     'TOP_PATTERN is not catching it — a surface product would claim the ' +
+     'furniture warranty the moment someone widens COVERED_PLAIN');
+}
+ok('and the covered list is back to its original length after those tests',
+   !W.COVERED_PLAIN.includes('Quartz Top'),
+   'the gate mutated shared state and did not restore it');
+/* The importer can write spreadsheet header rows into product_type. A
+   blanket default-allow would have printed a 25-year warranty on these. */
+for (const t of W.NON_PRODUCT_TYPES) {
+  ok(`the non-product value "${t}" gets no warranty claim`, jmv(t) === null,
+     'this is a header row or catch-all from the feed, not a product');
 }
 
 ok('a non-James-Martin product gets no claim',

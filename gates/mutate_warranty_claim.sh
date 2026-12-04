@@ -45,15 +45,40 @@ check "the term regresses to one year (the original live bug)" CATCH
 perl -0pi -e "s/caveat: 'Stone and quartz tops carry a separate warranty from the top\\\\'s manufacturer\.',/caveat: null,/" "$UTIL"
 check "the stone-top caveat is dropped from vanities sold with tops" CATCH
 
-# The tempting simplification: one answer per brand.
-perl -0pi -e "s/  if \(TOP_TYPES\.includes\(type\)\) return null;\n  return null;/  return { term: JMV_TERM, scope: 'Covered.', caveat: null, href: '\/pages\/returns-policy#warranty' };/" "$UTIL"
-check "tops and unknown types start getting a warranty claim" CATCH
+# The carve-out stops being applied: the exclusion line is removed AND a stone
+# product is added to the covered list. Both are needed — removing the
+# exclusion alone changes nothing, because anything not in COVERED_PLAIN
+# already falls through to null. That subtlety is why the first version of
+# this case was a no-op that reported BROKEN.
+perl -0pi -e "s/  if \(TOP_TYPES\.includes\(type\) \|\| TOP_PATTERN\.test\(type\)\) return null;//" "$UTIL"
+perl -0pi -e "s/'Metal Base', 'Pedestal Sink', 'Pull',/'Metal Base', 'Pedestal Sink', 'Pull', 'Stone Top',/" "$UTIL"
+check "the stone-top carve-out stops being applied" CATCH
 
 perl -0pi -e "s/  if \(brand !== JMV\) return null;//" "$UTIL"
 check "the brand check is removed, so every brand claims James Martin's term" CATCH
 
 perl -0pi -e "s/'Single Sink Cabinet Only'/'Single Cabinet Only'/" "$UTIL"
 check "the type list drifts from productsController's copy" CATCH
+
+# v1's actual bug: the covered set shrinks back to vanities only, and mirrors,
+# linen cabinets and consoles silently lose their warranty again.
+perl -0pi -e "s/'Mirror', 'Medicine Cabinet', 'Linen Cabinet', 'Side Cabinet',//" "$UTIL"
+check "mirrors and linen cabinets drop out of the covered set" CATCH
+
+# THE ORDER TRAP. Moving the exclusion above the covered-with-caveat branch
+# removes the warranty from every vanity sold with a top, because those type
+# names contain the word "Top". Largest covered group, fails invisibly.
+perl -0pi -e "s/  if \(COVERED_WITH_CAVEAT\.includes\(type\)\) \{/  if (TOP_TYPES.includes(type) || TOP_PATTERN.test(type)) return null;\n  if (COVERED_WITH_CAVEAT.includes(type)) {/" "$UTIL"
+check "the top exclusion is moved ahead of the covered-with-caveat branch" CATCH
+
+# The tempting simplification once the covered list got long: default-allow.
+# It would print a 25-year warranty on 'MAP Price' and 'MSRP'.
+perl -0pi -e "s/  \/\* Unknown, blank, and the importer's non-product values.*?\n  return null;\n\}/  return { term: JMV_TERM, scope: 'Covered.', caveat: null, href: '\/pages\/returns-policy#warranty' };\n}/s" "$UTIL"
+check "unknown types default to covered instead of failing closed" CATCH
+
+# The pattern backstop is what catches surface types nobody has listed yet.
+perl -0pi -e "s/const TOP_PATTERN = .*?;/const TOP_PATTERN = \/\\\$a^\/;/" "$UTIL"
+check "TOP_PATTERN is neutered so future surface types slip through" CATCH
 
 # View-side: the caveat exists in the data but never reaches the page.
 perl -0pi -e "s/<span class=\"pw-caveat\"><%= warranty\.caveat %><\/span>/<span class=\"pw-caveat\"><\/span>/" "$VIEW"

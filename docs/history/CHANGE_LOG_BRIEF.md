@@ -5,6 +5,47 @@
 
 ---
 
+## Warranty coverage: the first version was too narrow
+**Date:** 2026-12-04 (follow-up to the entry below, same day)
+
+**What the live check found.** After `c469db6` deployed, a scan of 60 James
+Martin product pages showed 46 with the warranty and **14 with nothing** —
+mirrors, linen cabinets and console vanities among them. I had assumed that
+was the half-finished `product_type` migration. It was not: the util's
+covered set was simply too small.
+
+**The document does not say "vanities".** It says *"James Martin Vanities
+**products** are warrantied … for twenty-five (25) years"*, with one carve-out
+for stone tops. Restricting coverage to cabinets and vanities-with-tops
+under-claimed on about a quarter of the brand — including the mirrors and
+linen cabinets the "Complete the Look" strip pushes buyers toward.
+
+**⚠️ But not a blanket default-allow**, which was the obvious next move and is
+wrong. `CATEGORY_TYPE_MAP` in the JM importer can emit `MAP Price`, `MSRP`,
+`Product Name` and `General Products` — spreadsheet header rows that reach
+the column as real values. Defaulting unknown types to covered would print a
+25-year warranty on those. The covered set stays an **explicit list** built
+from the importer's own type map; unknown still fails closed to silence.
+
+**Two traps in the new shape, both now asserted.** `Single Sink Vanity With
+Top` contains the word "Top", so the covered-with-caveat branch must run
+*before* the exclusion — reversing them silently strips the warranty from the
+largest covered group. And backsplashes are excluded deliberately: they are
+cut from the same stone as the tops.
+
+**The harness found that one of my safeguards was dead code.** `TOP_PATTERN`
+exists to catch surface types added later. Asserting that an unlisted
+`Quartz Top` returns null proved nothing — anything absent from the covered
+list already falls through to null, so **neutering the pattern entirely left
+the gate green**. Its real job is to survive somebody *adding* a surface type
+to the covered list, which is the one path fail-closed cannot cover. The test
+now pushes the type onto `COVERED_PLAIN` first, then asserts the exclusion
+still holds.
+
+65 assertions, 14 mutations, all caught.
+
+---
+
 ## The James Martin warranty was published as 1 year. It is 25.
 **Date:** 2026-12-04
 
