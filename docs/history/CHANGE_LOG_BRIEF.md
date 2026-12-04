@@ -1,7 +1,66 @@
 # BVO Change Log Brief
 
 > The running log of every change, with dates and reasons. Search here first when asking when something broke.
-*Last updated: 2026-11-30*
+*Last updated: 2026-12-04*
+
+---
+
+## The James Martin warranty was published as 1 year. It is 25.
+**Date:** 2026-12-04
+
+**The error.** `/pages/returns-policy` stated that James Martin products carry
+a **one year** limited warranty. The James Martin warranty document, dated
+10/01/2026, is headed *TWENTY FIVE-YEAR LIMITED PRODUCT WARRANTY*. We were
+publishing a figure **twenty-five times short** on the largest brand in the
+catalogue, while planning to make warranty coverage a headline proof point.
+Found while reading the manufacturer documents into the positioning work.
+
+**⚠️ The trap in fixing it.** The obvious correction is a "25-Year Warranty"
+badge on every James Martin product. That is **false on thousands of
+listings**, because the same document says: *"For vanity tops, this Warranty
+does not apply to any stone tops, which have a separate manufacturer
+warranty."* A vanity sold **with** a stone top is covered on the vanity and
+not on the top. A stone top sold on its own is not covered at all. So the
+honest answer depends on `product_type`, not on brand, and a brand-level badge
+is exactly the mistake to guard against.
+
+**What changed.** `src/utils/warranty.js` is the single place allowed to
+decide what may be said. `forProduct({brand, product_type})` returns the term,
+a scope sentence, and the stone caveat where one is owed — or **null**, which
+means print nothing. Cabinet-only gets the term with no caveat; vanity-with-
+top gets the term plus the caveat; tops on their own and every non-James-
+Martin brand get silence. `productsController` resolves it once and passes it
+to the view; `product.ejs` renders it under the trust bar and hard-codes no
+figure of its own.
+
+**Huntington Brass is deliberately absent**, and this is not an oversight.
+Their terms are real and often *better* than James Martin's — limited lifetime
+on ceramic cartridge faucets and on chrome and PVD finishes — but they vary by
+**cartridge type and finish**, neither of which we model per SKU. Claiming a
+term we cannot determine per product is the same error wearing a new coat.
+Returns null until the data exists. (Authorized-dealer status with Huntington
+Brass, and their direct-to-customer shipping, confirmed by the owner
+2026-12-04; their warranty excludes *"web purchases from unauthorized
+e-tailers"*, so this mattered.)
+
+**Verification.** `gate_warranty_claim.js` does not grep the view for "25". It
+**calls the real util** with real product shapes and **renders the real
+template block through EJS**, then reads what came out — 26 assertions. It
+also asserts the duplicated `CABINET_TYPES` / `WITH_TOP_TYPES` lists still
+match `productsController`'s copies, so drift is caught by machine.
+
+**The harness found a hole in the gate.** The "non-James-Martin gets no claim"
+test used `product_type: 'Faucet'`, which returns null down the fall-through
+path whether or not the brand check exists — so deleting `if (brand !== JMV)`
+left the gate **green**. Fixed by testing another brand with a
+James-Martin-*shaped* `product_type`, which is the only way that check is
+load-bearing. 10 mutations, all caught after the repair.
+
+**Still to do:** the policy page itself is DB-stored CMS content, so the
+corrected text is an admin paste rather than part of this commit. It is
+section 2 of `docs/policy/WARRANTY_SECTION_DRAFT.md`, which also carries the
+Huntington Brass terms, the open question about their dealer agreement, and a
+Prop 65 note.
 
 ---
 

@@ -855,6 +855,49 @@
       </div>
     </div>
 
+    <!-- ── Manufacturer warranty ──────────────────────────────────────────
+         ⚠️ DO NOT HARD-CODE A TERM HERE. The figure, its scope and the
+         stone-top caveat all come from src/utils/warranty.js, which is the
+         only place allowed to decide them. A flat "25-Year Warranty" badge
+         printed for every James Martin product would be FALSE on every
+         vanity sold with a stone top — the warranty document excludes stone
+         tops in plain words. warranty is null when we cannot substantiate a
+         term, and null means print nothing, not print something vaguer.
+         Live until 2026-12-04: /pages/returns-policy said "one year".
+    ──────────────────────────────────────────────────────────────── -->
+    <% if (typeof warranty !== 'undefined' && warranty) { %>
+    <style>
+      .pdp-warranty { display:flex; gap:10px; align-items:flex-start;
+        margin:14px 0 0; padding:12px 14px; border:1px solid #e3e6ea;
+        border-radius:8px; background:#fbfcfd; }
+      .pdp-warranty svg { width:20px; height:20px; flex:0 0 auto; margin-top:1px;
+        stroke:#2f6f4f; }
+      .pdp-warranty .pw-term { font-weight:700; font-size:.92rem; display:block;
+        margin-bottom:2px; }
+      .pdp-warranty .pw-scope { font-size:.8rem; line-height:1.45; color:#4a5159;
+        display:block; }
+      .pdp-warranty .pw-caveat { font-size:.76rem; line-height:1.45; color:#6b7280;
+        display:block; margin-top:4px; }
+      .pdp-warranty a { color:#2f6f4f; text-decoration:underline; }
+      @media (max-width:600px){ .pdp-warranty { padding:10px 12px; } }
+    </style>
+    <div class="pdp-warranty">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.7" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        <polyline points="9 12 11 14 15 10" stroke-width="2"/>
+      </svg>
+      <div>
+        <span class="pw-term"><%= warranty.term %></span>
+        <span class="pw-scope"><%= warranty.scope %>
+          <a href="<%= warranty.href %>">Full terms</a>
+        </span>
+        <% if (warranty.caveat) { %>
+          <span class="pw-caveat"><%= warranty.caveat %></span>
+        <% } %>
+      </div>
+    </div>
+    <% } %>
+
     <div class="pdp-payment-logos">
       <span class="ppl-label">We accept</span>
       <div class="ppl-icons">

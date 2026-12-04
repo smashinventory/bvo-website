@@ -16,6 +16,7 @@ const jmvReviewService = require('../services/jmvReviewService');
 /* The shortened <h1>. A pure function, so the database keeps the real
    product name and nothing is migrated. See src/utils/displayTitle.js. */
 const { displayTitle } = require('../utils/displayTitle');
+const warrantyUtil     = require('../utils/warranty');
 
 /* Four inline `.catch(() => [])` swallows lived in this file — product
    documents, product videos, and both "Complete the Look" mirror queries.
@@ -222,6 +223,11 @@ exports.show = async (req, res, next) => {
       query:        req.query || {},
       jmvReview,
       displayTitle,
+      /* What we may say about this product's warranty, or null for say
+         nothing. Resolved here rather than in the view so one function
+         decides it for every surface — see src/utils/warranty.js for why the
+         answer depends on product_type and not only on brand. */
+      warranty:     warrantyUtil.forProduct(product),
       product,
       category,
       related,
