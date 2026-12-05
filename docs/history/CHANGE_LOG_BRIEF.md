@@ -5,6 +5,49 @@
 
 ---
 
+## Six gates were dead, all from one line in themeSettings.js
+**Date:** 2026-12-05
+
+**What happened.** The JM review figures work added `jmv_reviews:
+jmvReviews.DEFAULTS` to the `DEFAULTS` object in `themeSettings.js`. Six gates
+slice that object literal out of the file as text and evaluate it in a `vm`
+sandbox, which detaches it from module scope — so the `require` at the top of
+the file is not in the slice, and every one of them died with
+`ReferenceError: jmvReviews is not defined`.
+
+Affected: `gate_button_templates`, `gate_filter_landing_pages`,
+`gate_hero_settings`, `gate_nav_single_source`, `gate_section_text`,
+`gate_settings_storage`. One line added to each sandbox; all six pass.
+
+**Only two were on the known-red list.** The other four had been failing
+silently. Nobody noticed because the per-push neighbour checks only ever run a
+hand-picked handful of gates — a sweep of all 120 had not been run in a while,
+and that is the actual lesson here rather than the missing require.
+
+**⚠️ A false alarm, recorded so it is not repeated.** The same sweep found
+eight more red gates, which were reported as "code has drifted". That was
+wrong. The classifier bucketed anything not matching three error regexes as a
+real failure, and the bucket label was read as evidence. Two were then checked
+properly and both are **stale gates, not broken code**:
+
+- `gate_cart_pricing` hard-matches the string `SELECT price, compare_price,
+  category_id FROM products`. The query now reads `SELECT p.price, p.compare_price,
+  p.category_id … FROM products p` — same columns, same table, aliased for a
+  join. The code is correct.
+- `gate_deals_banners` looks for `dealsPct` and `0.375` inside
+  `collectionsController.js`. `dealsPct` no longer exists anywhere in `src/`,
+  and `0.375` now lives in `src/config/saleRule.js` as `DEFAULT_DEALS_FRAC` —
+  the threshold was extracted into shared config. The code is correct, and
+  better than what the gate was written against.
+
+Seven of the eight guard files that changed *after* the gate was last touched,
+which fits stale gates rather than drifted code. The remaining six are
+unverified and should be assumed stale until each is read. Updating one means
+re-deriving what it ought to assert against code that was deliberately
+improved — worth doing one at a time with the owner, not in a batch.
+
+---
+
 ## Warranty coverage: the first version was too narrow
 **Date:** 2026-12-04 (follow-up to the entry below, same day)
 

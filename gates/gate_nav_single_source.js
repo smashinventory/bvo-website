@@ -278,9 +278,22 @@ function renderWith(mutate) {
   const vm = require('vm');
   const i = settings.indexOf('const DEFAULTS');
   const j = settings.indexOf('\n};', i);
+  /* ⚠️ jmvReviews MUST BE IN THE SANDBOX, added 2026-12-05.
+     This slices the DEFAULTS object literal out of themeSettings.js and runs
+     it detached from its module scope. That works right up until DEFAULTS
+     references a module-scope const — and it now does: `jmv_reviews:
+     jmvReviews.DEFAULTS`, added with the JM review figures work. The slice
+     starts at `const DEFAULTS`, so the `require` at the top of the file is
+     not in it, and the whole gate died with "jmvReviews is not defined".
+     It sat red long enough to be written off as a known-red, which is the
+     real cost: a gate nobody can distinguish from scenery. Any future
+     module-scope reference inside DEFAULTS needs adding here too. */
   const S = vm.runInNewContext(
     settings.slice(i, j + 3).replace(/^const DEFAULTS\s*=/, 'x =') + '\nx;',
-    { require: m => require(path.resolve(ROOT, 'src/services', m)) }
+    {
+      require:    m => require(path.resolve(ROOT, 'src/services', m)),
+      jmvReviews: require(path.join(ROOT, 'src/config/jmvReviews')),
+    }
   );
   if (mutate) mutate(S);
   return ejs.render(headerRaw, {

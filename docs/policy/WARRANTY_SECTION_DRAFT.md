@@ -98,6 +98,19 @@ Replacement part sales are final and cannot be returned.
 Warranty claims: warranty@huntingtonbrass.com or 1-800-888-6604.
 Full terms: https://www.huntingtonbrass.com/pages/warranty
 
+#### ER Vanities
+
+One (1) year, limited, covering:
+
+- Drawer glides
+- Hinges
+- Manufacturer defects present on arrival
+
+This is a component-level warranty. It is narrower than the James Martin and Huntington Brass
+coverage above, and it does not extend to finish, general wear, or damage from installation or
+use. If an ER Vanities item arrives with a defect, tell us within the inspection window in the
+Damaged or Missing Items section above and we will handle the claim.
+
 #### Everything else
 
 For brands not listed above, the manufacturer's published warranty applies. Contact us with
@@ -192,7 +205,19 @@ and it carries statutory penalties.
 | James Martin Delivery Policies | Supplied by owner, PDF | Effective 15 Aug 2019 |
 | Huntington Brass Warranty | https://www.huntingtonbrass.com/pages/warranty | Marked REV2017, read 3 Dec 2026 |
 | Huntington Brass FAQ — cleaning and care | https://www.huntingtonbrass.com/pages/faq | Read 3 Dec 2026 |
+| **ER Vanities terms** | **Owner statement in chat, 4 Dec 2026 — NO DOCUMENT** | — |
 | BVO Returns & Refunds, current live text | /pages/returns-policy | Effective 8 Sep 2026 |
+
+**⚠️ ER Vanities is the odd one out and it should not stay that way.** James Martin and
+Huntington Brass each have a document behind them — a dated PDF and a published page — that
+anyone can check. The ER Vanities terms above exist only because the owner said so in
+conversation. That is good enough to publish, since it is our own supplier relationship and the
+claim is narrow rather than expansive, but it is not evidence in the sense the other two are.
+
+Two things follow. If ER Vanities publishes a warranty page or supplies a PDF, it belongs in
+this table and the wording should be checked against it. And if a customer ever disputes an ER
+Vanities claim, we have nothing to point at — which is an argument for getting the document
+before the first dispute rather than after.
 
 Huntington Brass publishes no returns or delivery policy for dealers on their public site —
 only the replacement-parts rule above. If a dealer agreement exists with freight and return

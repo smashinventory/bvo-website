@@ -51,7 +51,14 @@ const svc = read('src/services/themeSettings.js');
 const di  = svc.indexOf('const DEFAULTS');
 const D   = vm.runInNewContext(
   svc.slice(di, svc.indexOf('\n};', di) + 3).replace(/^const DEFAULTS\s*=/, 'x =') + '\nx;',
-  { require: m => require(path.resolve(ROOT, 'src/services', m)) });
+  {
+    /* jmvReviews MUST BE IN THE SANDBOX. The DEFAULTS literal is sliced out of
+       themeSettings.js and loses module scope; it now reads `jmv_reviews:
+       jmvReviews.DEFAULTS`. Six gates broke on this at once and were all filed
+       as known-red rather than read. Fixed 2026-12-05. */
+    require:    m => require(path.resolve(ROOT, 'src/services', m)),
+    jmvReviews: require(path.join(ROOT, 'src/config/jmvReviews')),
+  });
 
 /* The real helper, pulled out of index.ejs and run - not reimplemented, so
    the gate tests the code that ships. */

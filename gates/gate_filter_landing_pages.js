@@ -95,9 +95,17 @@ console.log('\n-- content keys match the live filter values --');
      megamenu's own style links in themeSettings — the same list the nav
      renders from. */
   const i = sett.indexOf('const DEFAULTS');
+  /* ⚠️ jmvReviews MUST BE IN THE SANDBOX — same fix as
+     gate_nav_single_source.js, same root cause, same day. The DEFAULTS
+     literal gained `jmv_reviews: jmvReviews.DEFAULTS`, which is a
+     module-scope const the slice does not include. Both gates went red and
+     both were written off as known-red rather than read. */
   const S = vm.runInNewContext(
     sett.slice(i, sett.indexOf('\n};', i) + 3).replace(/^const DEFAULTS\s*=/, 'x =') + '\nx;',
-    { require: m => require(path.resolve(ROOT, 'src/services', m)) }
+    {
+      require:    m => require(path.resolve(ROOT, 'src/services', m)),
+      jmvReviews: require(path.join(ROOT, 'src/config/jmvReviews')),
+    }
   );
   const navStyles = ((S.nav.vanities_mega || {}).style_links || [])
     .map(l => decodeURIComponent((l.url.split('style=')[1] || '').replace(/\+/g, ' ')))

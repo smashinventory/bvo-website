@@ -48,9 +48,17 @@ console.log('\ngate_button_templates — the model emits today, and every slot i
 
 const svc = read('src/services/themeSettings.js');
 const di  = svc.indexOf('const DEFAULTS');
+/* ⚠️ jmvReviews MUST BE IN THE SANDBOX — third gate with this same bug,
+   all fixed 2026-12-05. Slicing the DEFAULTS literal out of themeSettings.js
+   detaches it from module scope, and DEFAULTS now reads `jmv_reviews:
+   jmvReviews.DEFAULTS`. Three gates went red at once when that landed, and
+   all three were filed as known-red instead of read. */
 const D   = vm.runInNewContext(
   svc.slice(di, svc.indexOf('\n};', di) + 3).replace(/^const DEFAULTS\s*=/, 'x =') + '\nx;',
-  { require: m => require(path.resolve(ROOT, 'src/services', m)) });
+  {
+    require:    m => require(path.resolve(ROOT, 'src/services', m)),
+    jmvReviews: require(path.join(ROOT, 'src/config/jmvReviews')),
+  });
 
 const bundle = read('public/css/site-bundle.css');
 const vars   = bs.cssVars(D);

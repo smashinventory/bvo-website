@@ -77,7 +77,14 @@ const index = read('views/pages/index.ejs');
 const di = svc.indexOf('const DEFAULTS');
 const DEFAULTS = vm.runInNewContext(
   svc.slice(di, svc.indexOf('\n};', di) + 3).replace(/^const DEFAULTS\s*=/, 'x =') + '\nx;',
-  { require: m => require(path.resolve(ROOT, 'src/services', m)) });
+  {
+    /* jmvReviews MUST BE IN THE SANDBOX. The DEFAULTS literal is sliced out of
+       themeSettings.js and loses module scope; it now reads `jmv_reviews:
+       jmvReviews.DEFAULTS`. Six gates broke on this at once and were all filed
+       as known-red rather than read. Fixed 2026-12-05. */
+    require:    m => require(path.resolve(ROOT, 'src/services', m)),
+    jmvReviews: require(path.join(ROOT, 'src/config/jmvReviews')),
+  });
 const hero = DEFAULTS.hero;
 
 const editorFields = new Set([...strip(theme).matchAll(/hero\.([a-z_0-9]+)/g)].map(m => m[1]));
