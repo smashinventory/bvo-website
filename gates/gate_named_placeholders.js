@@ -118,7 +118,12 @@ console.log('--- the importer INSERT actually resolves, via mysql2 ---');
     /* Exactly the live configuration: pool flag OFF, per-query option ON. */
     const options = { sql: SQL, values: Object.assign({}, data), namedPlaceholders: true };
     try {
-      resolve.call({ config: { namedPlaceholders: false } }, options);
+      /* _sqlMode was added to the connection contract in mysql2 3.25.0, when
+         the vendored `named-placeholders` package was dropped for an internal
+         implementation. The stub needs it or resolve() throws
+         "this._sqlMode is not a function". Empty string = default SQL mode,
+         which is what the live pool runs with (nothing sets sql_mode). */
+      resolve.call({ config: { namedPlaceholders: false }, _sqlMode: () => '' }, options);
       const marks = (options.sql.match(/\?/g) || []).length;
       check(marks === names.length && marks > 20,
             'every :name resolves to a positional mark (' + marks + ' of ' + names.length + ')');
@@ -150,18 +155,39 @@ console.log('--- the importer INSERT actually resolves, via mysql2 ---');
    nightly import. */
 console.log('--- no SQL comment contains ? or :token ---');
 {
-  let np = null;
-  try { np = require(path.join(ROOT, 'node_modules/named-placeholders'))(); }
-  catch (e) { bad('named-placeholders can be loaded', e.message); }
+  /* ⚠️ THE LIBRARY UNDER THIS CHANGED IN mysql2 3.25.0.
+     The vendored `named-placeholders` package was removed and replaced by an
+     internal implementation. That implementation UNDERSTANDS SQL COMMENTS:
+     a `?` or `:token` inside one is left alone instead of being read as a
+     placeholder. The 2026-10-16 outage is therefore no longer possible at
+     the library level, and the old assertion here — that the detector THROWS
+     on such a comment — now asserts the opposite of the truth.
 
-  if (np) {
-    /* Proof the detector detects: the real comment that caused the outage. */
-    let caught = false;
-    try { np('CREATE TABLE t (a INT) /* carry it back to us? */', undefined); }
-    catch (e) { caught = true; }
-    check(caught,
-          'the detector itself trips on the real 2026-10-16 comment',
-          'if this passes, the scan below proves nothing');
+     So this check is inverted on purpose: it proves the formatter the app
+     actually calls leaves a commented `?` intact. The static scan below is
+     kept as defence in depth, because it costs nothing and still catches a
+     downgrade or a second code path that does not go through mysql2. */
+  let fmt = null;
+  try {
+    const mysql = require(path.join(ROOT, 'node_modules/mysql2'));
+    const conn  = mysql.createConnection({
+      host: '127.0.0.1', port: 1, user: 'gate', password: 'gate',
+      database: 'gate', namedPlaceholders: true,
+    });
+    conn.on('error', () => {});            // never dials; swallow the refusal
+    fmt = (sql, params) => conn.format(sql, params);
+    process.on('exit', () => { try { conn.destroy(); } catch (_) {} });
+  } catch (e) { bad('mysql2 can be loaded for the comment check', e.message); }
+
+  if (fmt) {
+    let survived = false;
+    try {
+      const out = fmt('CREATE TABLE t (a INT) /* carry it back to us? */', undefined);
+      survived = /carry it back to us\?/.test(out);
+    } catch (_) { survived = false; }
+    check(survived,
+          'a ? inside a SQL comment survives mysql2\'s formatter untouched',
+          'the 2026-10-16 bug is back: mysql2 is reading comment text as placeholders');
 
     /* The SQL STRING only — from the INSERT keyword, not from the function
        declaration. The JS comment above the call explains the option and

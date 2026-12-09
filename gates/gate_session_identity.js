@@ -405,7 +405,18 @@ check(!/ALTER TABLE site_events/.test(SVC),
       'no ALTER TABLE is attempted',
       'a schema change that can half-apply is worse than no schema change');
 {
-  const np = require('named-placeholders')();
+  /* mysql2 3.25.0 dropped the vendored `named-placeholders` package for an
+     internal implementation, so this gate now exercises the formatter the app
+     actually calls. The new implementation understands SQL comments, so the
+     assertion below (CREATE TABLE survives with no params) is stronger than
+     it was, not weaker. */
+  const _m2   = require('mysql2');
+  const _conn = _m2.createConnection({ host: '127.0.0.1', port: 1, user: 'gate',
+                                       password: 'gate', database: 'gate',
+                                       namedPlaceholders: true });
+  _conn.on('error', () => {});           // never dials; swallow the refusal
+  process.on('exit', () => { try { _conn.destroy(); } catch (_) {} });
+  const np = (sql, params) => _conn.format(sql, params);
   const i2 = SVC.indexOf('CREATE TABLE IF NOT EXISTS site_events');
   const CREATE = i2 > -1 ? SVC.slice(i2, SVC.indexOf('`);', i2)) : '';
   check(CREATE.length > 0, 'the CREATE TABLE can be extracted');
@@ -414,10 +425,25 @@ check(!/ALTER TABLE site_events/.test(SVC),
   check(!threw,
         'the CREATE TABLE survives named-placeholders with no parameters',
         'this is the exact failure that crashed the site on 2026-10-16');
-  /* Proof the detector detects, so the check above is not vacuous. */
-  let caught = false;
-  try { np('CREATE TABLE t (a INT) /* back to us? */', undefined); } catch (e) { caught = true; }
-  check(caught, 'and the detector trips on a comment that DOES carry one');
+  /* ⚠️ INVERTED ON PURPOSE, 2026-12-09. This used to assert that the
+     formatter THROWS on a comment carrying a `?` — true of the old vendored
+     `named-placeholders`, and the thing that crashed the site on 2026-10-16.
+     mysql2 3.25.0 replaced that library with an internal implementation that
+     understands SQL comments, so the throw no longer happens and the old
+     assertion now asserts the opposite of the truth.
+
+     What still needs proving is that the check above is not vacuous: the
+     formatter must actually be running and returning the SQL, not silently
+     doing nothing. So assert the comment comes back INTACT. */
+  let intact = false;
+  try {
+    const out = np('CREATE TABLE t (a INT) /* back to us? */', undefined);
+    intact = /back to us\?/.test(out);
+  } catch (_) { intact = false; }
+  check(intact,
+        'and a comment that DOES carry a ? comes back untouched',
+        'either mysql2 is mangling comment text again, or np() is a no-op '
+      + 'and the check above proves nothing');
 
   const comments = SVC.match(/\/\*[\s\S]*?\*\//g) || [];
   const offenders = comments.filter(c => /\?/.test(c));

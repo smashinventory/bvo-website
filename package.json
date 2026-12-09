@@ -1,7 +1,7 @@
 {
   "name": "bvo-website",
   "version": "1.0.0",
-  "description": "BathroomVanitiesOutlet.com — Node.js/Express storefront",
+  "description": "BathroomVanitiesOutlet.com \u2014 Node.js/Express storefront",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
@@ -26,7 +26,7 @@
     "helmet": "^7.0.0",
     "morgan": "^1.12.1",
     "multer": "^2.5.0",
-    "mysql2": "^3.24.6",
+    "mysql2": "^3.26.4",
     "node-cron": "^3.0.0",
     "stripe": "^19.1.0",
     "xlsx": "^0.18.5"
@@ -49,7 +49,7 @@
     "body-parser": "^1.20.9",
     "qs": "^6.16.1",
     "follow-redirects": "^1.16.2",
-    "mysql2": "^3.24.6",
+    "mysql2": "^3.26.4",
     "browserslist": "^4.28.7",
     "baseline-browser-mapping": "^2.11.0",
     "nodemon": {
