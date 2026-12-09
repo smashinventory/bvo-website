@@ -574,6 +574,11 @@ var _prefillHUs = <%- JSON.stringify(prefillHandlingUnits || []) %>;
    on different BOLs. Empty on a shipment booked with no order attached. */
 var ORDER_LINES = <%- JSON.stringify(typeof prefillOrderLines !== 'undefined' ? (prefillOrderLines || []) : []) %>;
 
+/* Our support address, for the carrier-alerts panel. From settings via the
+   controller — contact_email — so it is editable in the Theme Editor and
+   there is one definition of it rather than a copy hardcoded here. */
+var NOTIFY_CC = <%- JSON.stringify(typeof notifyCc !== 'undefined' ? (notifyCc || '') : '') %>;
+
 /* ── Seed HU rows on load ─────────────────────────────────────── */
 window.addEventListener('DOMContentLoaded', function() {
   if (_prefillHUs && _prefillHUs.length) {
@@ -784,10 +789,41 @@ function buildItemPickerHTML(n, selectedIds) {
       + '</label>';
   }).join('');
 
+  /* ⚠️ LOOKS LIKE A DROPDOWN, DELIBERATELY. The first version of this was a
+     bare <details><summary> — a line of text with the browser's default
+     disclosure triangle. The owner's verdict on 2026-12-09, having built
+     the feature and therefore knowing exactly what to look for: "It is hard
+     to see and it took me a while to find it." If the person who
+     commissioned it cannot spot it, nobody will.
+
+     So it is now a labelled field styled like the Type / Count / Pallet
+     Size selects above it: a label in the same small-caps treatment, a
+     bordered white box, a caret on the right. It reads as a control
+     because it looks like the controls either side of it. */
+  /* ⚠️ THE INITIAL STATE IS RENDERED HERE, NOT LEFT TO refreshItemSummaries().
+     An earlier version emitted "Select items…" unstyled every time and let
+     the JS correct it a moment later. Every prefilled pallet therefore
+     painted as empty-and-amber before flipping to its real count — and in a
+     static render (or if the JS throws) it would simply lie. The count and
+     the empty class are computed from `sel` so the first paint is already
+     correct; refreshItemSummaries only has to keep it correct after a tick. */
+  var nSel  = sel.length;
+  var label = nSel === 0 ? 'Select items…'
+            : nSel === 1 ? '1 item selected'
+            : nSel + ' items selected';
+  var mt = nSel === 0 ? ' is-empty' : '';
+
   return '<div class="ship-hu-items">'
     + '<details class="hu-items-dd" id="hu-items-' + n + '">'
-    +   '<summary><span class="hu-items-count" id="hu-items-sum-' + n + '">No items selected</span>'
-    +   '<span class="hu-items-hint">Items on this pallet — not sent to the carrier</span></summary>'
+    +   '<summary class="hu-items-toggle">'
+    +     '<span class="hu-items-lab">Items on This Pallet'
+    +       '<span class="hu-items-sub">for us — not sent to the carrier</span>'
+    +     '</span>'
+    +     '<span class="hu-items-box' + mt + '">'
+    +       '<span class="hu-items-count' + mt + '" id="hu-items-sum-' + n + '">' + label + '</span>'
+    +       '<span class="hu-items-caret" aria-hidden="true">▾</span>'
+    +     '</span>'
+    +   '</summary>'
     +   '<div class="hu-items-list">' + rows + '</div>'
     + '</details>'
     + '</div>';
@@ -828,10 +864,16 @@ function refreshItemSummaries() {
     var sum = hu.querySelector('.hu-items-count');
     if (!sum) return;
     var picked = hu.querySelectorAll('.hu-item-cb:checked');
-    sum.textContent = picked.length === 0 ? 'No items selected'
-      : picked.length === 1 ? '1 item on this pallet'
-      : picked.length + ' items on this pallet';
+    /* "Select items…" rather than "No items selected" when empty: the first
+       reads as an instruction, the second as a status nobody has to act on.
+       The field is labelled, so the count does not need to repeat the words
+       "on this pallet" the way the old bare-text version did. */
+    sum.textContent = picked.length === 0 ? 'Select items…'
+      : picked.length === 1 ? '1 item selected'
+      : picked.length + ' items selected';
     sum.classList.toggle('is-empty', picked.length === 0);
+    var box = hu.querySelector('.hu-items-box');
+    if (box) box.classList.toggle('is-empty', picked.length === 0);
   });
   renderUnassignedWarning();
 }
@@ -1963,10 +2005,28 @@ function openNotifyPanel() {
   if (!_selected || !_txnId) { alert('Select a rate first.'); return; }
   var email = val('dest_email');
 
-  var html = '<div style="margin-bottom:14px">'
+  /* A LIST, NOT A FIXED PAIR. WWEX's emailList is an array and the portal
+     allows several addresses, but this panel only ever sent the customer's.
+     Nobody here saw Booked / Picked Up / Out for Delivery unless the
+     customer forwarded one, so the first we knew of a delivery problem was
+     the customer telling us.
+
+     Two rows are seeded — the customer, then our support inbox — and the
+     operator can add as many more as the job needs: an installer, a GC,
+     a second contact at a commercial address. Separate rows rather than one
+     comma-separated box because each is a different person with a different
+     reason to be there, and one box invites someone to wipe ours while
+     editing theirs. */
+  _notifyRecipientCount = 0;
+  var html = '<div style="margin-bottom:6px">'
     + '<label class="adm-label">Send carrier tracking alerts to</label>'
-    + '<input id="notifyEmail" type="email" class="adm-input" value="' + esc(email) + '" placeholder="customer@example.com">'
-    + '<small style="color:#718096;font-size:.75rem">Leave blank to send no alerts. WWEX emails these directly to the receiver.</small>'
+    + '<div id="notifyRecipients"></div>'
+    + '<button type="button" class="btn btn-outline btn-sm" data-act="addRecipient" '
+    +   'style="margin-top:8px">+ Add recipient</button>'
+    + '<div style="color:#718096;font-size:.75rem;margin-top:8px;line-height:1.5">'
+    +   'WWEX emails these directly. Clear a row to drop it from this booking; '
+    +   'an empty row is ignored, so none of them is required.'
+    + '</div>'
     + '</div>'
     + '<div class="adm-label" style="margin-bottom:6px">Alerts</div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px">';
@@ -1975,9 +2035,18 @@ function openNotifyPanel() {
          + (a.on ? ' checked' : '') + '> ' + a.label + '</label>';
   });
   html += '</div>';
+  /* Downgraded from an error to a note. It used to say alerts "will not be
+     sent", which is no longer true when the copy-to-us address is filled —
+     we still get them, the customer just does not. Saying otherwise would
+     push the operator to paste something into a field that is allowed to
+     be empty (a vendor-shipped order often has no receiver email). */
   if (!email) {
-    html += '<div class="adm-alert adm-alert--error" style="margin-top:10px;font-size:.82rem">'
-         + 'No receiver email on this order — alerts will not be sent unless you add one above.</div>';
+    html += '<div class="adm-alert" style="margin-top:10px;font-size:.82rem;'
+         + 'background:#fffaf0;border:1px solid #f6ad55;color:#744210;padding:8px 10px;border-radius:6px">'
+         + 'No receiver email on this order, so recipient 1 is blank and the customer '
+         + 'gets no carrier alerts. '
+         + (NOTIFY_CC ? 'We still get them on recipient 2.' : 'Neither do we — no support address is configured.')
+         + '</div>';
   }
   /* RESOLVED 2026-08-31 by WWEX support:
        • "Email BOL" — there is NO way to email a BOL through the API. It is
@@ -1993,19 +2062,87 @@ function openNotifyPanel() {
        +  'portal if the receiver needs it sent directly.'
        +  '</div>';
   document.getElementById('notifyBody').innerHTML = html;
+
+  /* Seeded AFTER the panel HTML is in the DOM — addNotifyRecipient appends
+     to #notifyRecipients, which does not exist until the line above runs.
+     Row 1 is the customer, row 2 is us. Both are ordinary rows: neither is
+     pinned or special-cased, so either can be cleared or removed. */
+  addNotifyRecipient(email,      'the customer on this order');
+  addNotifyRecipient(NOTIFY_CC,  'us — so we see what the customer sees');
+
   document.getElementById('notifyModal').style.display = 'flex';
+}
+
+/* Rows are identified by a monotonic id, never by position: removing row 2
+   of 4 must not make the old row 3 answer to 2 while its element id still
+   says 3. The visible NUMBER is recomputed separately — see renumber(). */
+var _notifyRecipientCount = 0;
+
+function addNotifyRecipient(value, hint) {
+  var list = document.getElementById('notifyRecipients');
+  if (!list) return;
+  var n = ++_notifyRecipientCount;
+
+  var html = '<div class="notify-rcpt-row" id="notify-rcpt-' + n + '">'
+    + '<span class="notify-rcpt-num"></span>'
+    + '<input type="email" class="adm-input notify-recipient" value="' + esc(value || '') + '"'
+    +   ' placeholder="name@example.com">'
+    + '<button type="button" class="ship-item-remove" data-act="removeRecipient" data-a1="' + n + '"'
+    +   ' title="Remove this recipient">✕</button>'
+    + '</div>'
+    + (hint ? '<div class="notify-rcpt-hint">' + esc(hint) + '</div>' : '');
+
+  list.insertAdjacentHTML('beforeend', html);
+  renumberNotifyRecipients();
+}
+
+function removeNotifyRecipient(n) {
+  var row = document.getElementById('notify-rcpt-' + n);
+  /* The hint line is a sibling, not a child — drop it with its row or it
+     orphans and describes whatever row lands in that position next. */
+  if (row && row.nextElementSibling &&
+      row.nextElementSibling.classList.contains('notify-rcpt-hint')) {
+    row.nextElementSibling.remove();
+  }
+  if (row) row.remove();
+  renumberNotifyRecipients();
+}
+
+/* Cosmetic only. Every lookup is by element id. */
+function renumberNotifyRecipients() {
+  document.querySelectorAll('#notifyRecipients .notify-rcpt-num')
+    .forEach(function(el, i) { el.textContent = (i + 1) + '.'; });
 }
 function closeNotifyPanel() {
   document.getElementById('notifyModal').style.display = 'none';
 }
 /** Read the panel's choices into the shape quoteOrderFlow expects. */
 function getNotifyChoices() {
-  var email  = val('notifyEmail').trim();
+  /* Both boxes, in order, deduped case-insensitively. Either may be empty —
+     a vendor-shipped order often has no receiver email, and the operator is
+     allowed to clear our copy for a one-off. Only ALL of them being empty
+     means no alerts at all.
+
+     ⚠️ Returns `emails` (plural). The server still accepts the old `email`
+     string from any client that has not reloaded, so a stale tab mid-booking
+     does not start failing — see bookShipment in shippingController. */
+  var seen   = {};
+  var emails = Array.prototype.slice
+    .call(document.querySelectorAll('#notifyRecipients .notify-recipient'))
+    .map(function(i) { return String(i.value || '').trim(); })
+    .filter(function(e) {
+      if (!e) return false;             // an empty row is "not used", not an error
+      var k = e.toLowerCase();
+      if (seen[k]) return false;        // customer IS our support address: send once
+      seen[k] = true;
+      return true;
+    });
+
   var alerts = Array.prototype.slice
     .call(document.querySelectorAll('.notify-alert:checked'))
     .map(function(c) { return c.value; });
-  if (!email || !alerts.length) return null;
-  return { email: email, alerts: alerts };
+  if (!emails.length || !alerts.length) return null;
+  return { emails: emails, alerts: alerts };
 }
 
 function bookShipment() {
@@ -2279,6 +2416,8 @@ Object.assign(window.BVO_ACTIONS, {
   filterComm:     ()       => filterCommodities(),
   applyCommodity: (el, a1) => applyCommodity(a1),
   itemPick:       (el)     => onItemPick(el),
+  addRecipient:   ()       => addNotifyRecipient('', ''),
+  removeRecipient:(el, a1) => removeNotifyRecipient(a1),
 });
 </script>
 
@@ -2294,19 +2433,45 @@ Object.assign(window.BVO_ACTIONS, {
 /* Items-on-pallet picker. Deliberately visually distinct from the
    commodity fields next to it: commodities go to the carrier, these do
    not, and an operator who confuses the two mis-declares a shipment. */
-.ship-hu-items   { margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e0 }
-.hu-items-dd summary { cursor:pointer;display:flex;align-items:center;gap:10px;font-size:.85rem;font-weight:700;color:#2d3748;list-style:none }
+.ship-hu-items   { margin-top:12px;padding-top:12px;border-top:1px dashed #cbd5e0 }
+.hu-items-dd summary { list-style:none;cursor:pointer }
 .hu-items-dd summary::-webkit-details-marker { display:none }
-.hu-items-dd summary::before { content:'▸';font-size:.75rem;color:#718096 }
-.hu-items-dd[open] summary::before { content:'▾' }
+
+/* Label, matching the small-caps treatment on Type / Count / Pallet Size
+   so the eye groups this with the other controls rather than with prose. */
+.hu-items-lab    { display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;
+                   letter-spacing:.04em;color:#718096;margin-bottom:5px }
+.hu-items-sub    { text-transform:none;letter-spacing:0;font-weight:400;font-size:.72rem;
+                   color:#a0aec0;margin-left:7px }
+
+/* The control itself. Same border, radius, padding and background as
+   .adm-input so it is read as a field, not as a link. max-width keeps it
+   from stretching the full card width and looking like a banner. */
+.hu-items-box    { display:flex;align-items:center;justify-content:space-between;gap:10px;
+                   max-width:420px;border:1.5px solid #d0d5dd;border-radius:6px;
+                   padding:.5rem .85rem;background:#fff;font-size:.9rem;
+                   color:#1a2e4a;font-weight:600;transition:border-color .12s }
+.hu-items-box:hover { border-color:#5a7a5a }
+.hu-items-dd[open] .hu-items-box { border-color:#5a7a5a }
+/* Nothing picked is the state that needs attention — amber, not red: an
+   empty pallet is a normal mid-edit state, not an error. */
+.hu-items-box.is-empty { border-color:#f6ad55;background:#fffaf0 }
 .hu-items-count  { color:#276749 }
-.hu-items-count.is-empty { color:#9b2c2c }
-.hu-items-hint   { font-weight:400;font-size:.75rem;color:#a0aec0 }
+.hu-items-count.is-empty { color:#975a16;font-weight:700 }
+.hu-items-caret  { color:#718096;font-size:.7rem;flex-shrink:0;transition:transform .12s }
+.hu-items-dd[open] .hu-items-caret { transform:rotate(180deg) }
 .hu-items-list   { margin-top:8px;display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;padding:8px;background:#f7fafc;border:1px solid #e2e8f0;border-radius:6px }
 .hu-item-opt     { display:flex;align-items:center;gap:8px;font-size:.85rem;cursor:pointer;padding:3px 2px }
 .hu-item-opt.is-spent { opacity:.5;cursor:not-allowed }
 .hu-item-note    { font-size:.75rem;color:#718096;margin-left:auto;white-space:nowrap }
 .ship-unassigned { background:#fffaf0;border:1px solid #f6ad55;border-radius:6px;padding:10px 14px;margin-bottom:12px;font-size:.85rem;color:#744210 }
+
+/* Carrier-alert recipients. A numbered, removable list — the customer and
+   our support inbox are seeded, anyone else is added as needed. */
+.notify-rcpt-row  { display:flex;align-items:center;gap:8px;margin-bottom:4px }
+.notify-rcpt-num  { font-size:.8rem;font-weight:700;color:#a0aec0;width:16px;flex-shrink:0;text-align:right }
+.notify-rcpt-row .adm-input { flex:1 }
+.notify-rcpt-hint { font-size:.72rem;color:#a0aec0;margin:0 0 8px 24px }
 
 .ship-panel-grid { display:grid;grid-template-columns:1fr 1fr;gap:16px }
 .ship-full-col   { grid-column:1/-1 }

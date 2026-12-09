@@ -31,6 +31,11 @@ const brevo       = require('../services/brevoService');
 const carrierRules = require('../services/carrierRules');
 /* The one-line-cannot-ride-two-BOLs rule. Extracted so a gate can run it. */
 const shipmentAssignment = require('../utils/shipmentAssignment');
+/* For contact_email — the address carrier alerts are copied to. Read from
+   settings rather than hardcoded here, so changing it is a Theme Editor
+   edit and not a deploy, and so there is one definition of "our support
+   address" rather than a second copy that drifts from the first. */
+const themeSettings = require('../services/themeSettings');
 
 const LAYOUT = { layout: 'layouts/admin', activePage: 'shipping' };
 
@@ -382,6 +387,12 @@ async function createForm(req, res) {
        new Date().toISOString() — UTC — so an evening shipment set-up
        pre-filled TOMORROW's date. See carrierRules.todayInTz(). */
     defaultShipDate:     carrierRules.todayInTz(),
+    /* The address carrier alerts are copied to, so we see Booked / Picked
+       Up / Out for Delivery on every shipment without waiting for the
+       customer to forward one. Resolved here, not in the template:
+       settings may be missing a value on a fresh install, and the fallback
+       belongs with the other server-side defaults. */
+    notifyCc: (themeSettings.get() || {}).contact_email || 'support@bathroomvanitiesoutlet.com',
   });
 }
 
@@ -941,18 +952,40 @@ async function bookShipment(req, res) {
        setAlertFlow is required, only this block and the service call change;
        the UI stays as-is. See WWEX_SUPPORT_REQUEST.md. */
     const notify = req.body.notify;
-    const notificationGroups = (notify && notify.email && Array.isArray(notify.alerts) && notify.alerts.length)
+
+    /* ⚠️ TWO SHAPES ACCEPTED, DELIBERATELY. The panel now sends
+       `emails: [...]` so carrier alerts reach the customer AND our support
+       inbox. It used to send `email: '...'` — a single string — and an
+       admin tab opened before this deploy will still be sending that when
+       the operator finishes a booking they started ten minutes ago.
+       Reading both means that booking keeps its alerts instead of silently
+       losing them. The old key can go once no stale tabs are plausible.
+
+       emailList was already an array: WWEX's field has always been plural,
+       we were just only ever putting one address in it. */
+    const notifyEmails = [
+      ...(Array.isArray(notify?.emails) ? notify.emails : []),
+      ...(notify?.email ? [notify.email] : []),
+    ]
+      .map(e => String(e || '').trim())
+      .filter(Boolean)
+      /* Dedupe case-insensitively. The customer's address being our own is
+         not far-fetched on a test booking, and WWEX would otherwise be
+         asked to mail the same box twice per event. */
+      .filter((e, i, a) => a.findIndex(x => x.toLowerCase() === e.toLowerCase()) === i);
+
+    const notificationGroups = (notifyEmails.length && Array.isArray(notify.alerts) && notify.alerts.length)
       ? [{
           notificationSource: 'CUSTOM_SHIPMENT_PREFERENCE',
           notificationGroupId: productTransactionId,
           shipmentNotificationPreference: {
-            emailList:     [String(notify.email).trim()],
+            emailList:     notifyEmails,
             alertTypeList: notify.alerts,
           },
         }]
       : null;
     if (notificationGroups) {
-      console.log('[shipping] notificationGroups →', notify.email, notify.alerts.join(', '));
+      console.log('[shipping] notificationGroups →', notifyEmails.join(', '), '|', notify.alerts.join(', '));
     }
 
     const bookPayload = {
