@@ -29,6 +29,8 @@ const pickupCtrl = require('./pickupAddressController');
 // unrelated to WWEX — they have no API to email a BOL.
 const brevo       = require('../services/brevoService');
 const carrierRules = require('../services/carrierRules');
+/* The one-line-cannot-ride-two-BOLs rule. Extracted so a gate can run it. */
+const shipmentAssignment = require('../utils/shipmentAssignment');
 
 const LAYOUT = { layout: 'layouts/admin', activePage: 'shipping' };
 
@@ -101,6 +103,7 @@ async function createForm(req, res) {
   const orderId = req.query.orderId || null;
   let prefill              = {};
   let prefillHandlingUnits = [];
+  let prefillOrderLines    = [];
   let orderMeta            = null;   // raw order row for the info banner
 
   if (orderId) {
@@ -203,6 +206,7 @@ async function createForm(req, res) {
       // ── Line items with product IDs ──────────────────────────
       const lineItems = await safeQuery(
         `SELECT
+           oi.id    AS order_item_id,
            oi.name  AS product_name,
            oi.qty   AS quantity,
            p.id     AS product_id,
@@ -218,9 +222,69 @@ async function createForm(req, res) {
          ORDER BY oi.id ASC`, [orderId]
       );
 
+      /* The order's lines, for the per-pallet product picker. SEPARATE
+         from prefillHandlingUnits on purpose: handling units are the
+         CARRIER's view (how many pallets, what they weigh) and lines are
+         OURS (what the customer bought, what they will track). One line
+         can sit on one pallet, several lines can share a pallet, and one
+         line's qty can split across two shipments. Conflating the two is
+         why the form previously forced one pallet per product. */
+      /* What is ALREADY on a live shipment for this order. An order can
+         carry several shipments — 3 of 5 items now, the 2 backordered ones
+         when they land — but a single unit must never ride on two BOLs.
+         Voided shipments are excluded: voiding gives the units back.
+
+         Read from the DB rather than trusted from the form, because the
+         operator may have booked the earlier shipment days ago in another
+         session. The form uses this to disable lines that are fully
+         spoken for and to cap the ones partly shipped. */
+      const already = await safeQuery(
+        `SELECT si.order_item_id, SUM(si.qty) AS assigned,
+                GROUP_CONCAT(DISTINCT COALESCE(s.bol_number, CONCAT('#', s.id))
+                             ORDER BY s.id SEPARATOR ', ') AS bols
+           FROM shipment_items si
+           JOIN shipments s ON s.id = si.shipment_id
+          WHERE s.order_id = ?
+            AND s.status <> 'voided'
+          GROUP BY si.order_item_id`, [orderId]
+      );
+      const assignedMap = new Map(
+        already.map(r => [Number(r.order_item_id), { qty: Number(r.assigned) || 0, bols: r.bols || '' }])
+      );
+
+      prefillOrderLines = lineItems.map(li => {
+        const prior = assignedMap.get(Number(li.order_item_id)) || { qty: 0, bols: '' };
+        const qty   = li.quantity || 1;
+        return {
+          id:   li.order_item_id,
+          name: li.product_name || li.vendor_sku || li.sku || `Line ${li.order_item_id}`,
+          sku:  li.vendor_sku || li.sku || '',
+          qty,
+          /* Units of this line already on a non-voided shipment, and where.
+             remaining === 0 means the line is done — the picker greys it out
+             and names the BOL, so "why can't I add it" has an answer on the
+             screen instead of in a support call. */
+          assigned:  prior.qty,
+          remaining: Math.max(0, qty - prior.qty),
+          priorBols: prior.bols,
+        };
+      });
+
+      /* Pallets are only pre-built for what is still unshipped. Seeding a
+         pallet for an item already on another BOL is how an operator
+         double-ships it without noticing. */
+      const unshipped = new Set(
+        prefillOrderLines.filter(l => l.remaining > 0).map(l => Number(l.id))
+      );
+
       // ── Build one Handling Unit per shipping box ──────────────
       // Each row in product_shipping_boxes = one physical carton shipped
       for (const item of lineItems) {
+        /* Fully shipped already — no pallet for it. The line still appears
+           in the picker (greyed, with its BOL) so the operator can see it
+           was handled rather than wonder where it went. */
+        if (!unshipped.has(Number(item.order_item_id))) continue;
+
         const sku  = item.vendor_sku || item.sku || item.upc || '';
         const name = item.product_name || sku || '';
         const qty  = item.quantity || 1;
@@ -246,6 +310,12 @@ async function createForm(req, res) {
                 grossWeight:   box.gross_weight_lbs ? Math.round(box.gross_weight_lbs) : null,
                 productName:   name,
                 sku:           sku,
+                /* Which order line this pallet was built FROM. Seeds the
+                   product multi-select so the operator starts from the
+                   obvious answer (one line per pallet) and only has to
+                   touch it when consolidating. Carried as an array
+                   because after consolidation one pallet holds many. */
+                orderItemIds:  item.order_item_id ? [item.order_item_id] : [],
                 componentType: box.component_type || '',
                 boxNumber:     box.box_number     || 1,
                 commodities: [{
@@ -273,6 +343,7 @@ async function createForm(req, res) {
           grossWeight: item.total_ship_weight_lbs ? Math.round(item.total_ship_weight_lbs * qty) : null,
           productName: name,
           sku:         sku,
+          orderItemIds: item.order_item_id ? [item.order_item_id] : [],
           commodities: [{
             description:  name,
             nmfcCode:     '',
@@ -301,6 +372,7 @@ async function createForm(req, res) {
     pageTitle:           'Create Shipment',
     prefill,
     prefillHandlingUnits,
+    prefillOrderLines,
     orderMeta,
     apiMode:             wwex.apiMode,
     orderId,
@@ -737,6 +809,11 @@ async function bookShipment(req, res) {
       offeredProductId  = null,
       shipment,
       orderId         = null,
+      /* [{ orderItemId, qty }] — which of the order's lines are on this
+         BOL. OURS, not the carrier's: never added to the WWEX payload.
+         Defaults to [] so an older client, or a shipment booked with no
+         order attached, books exactly as before. */
+      lineItems       = [],
       carrier           = '',
       carrierScac       = '',   // WWEX primaryVendor.scac — the carrier_rules join key
       serviceLevel      = '',
@@ -926,8 +1003,9 @@ async function bookShipment(req, res) {
        NOT report success, because the operator would have no BOL, no way to
        void it, and no idea anything went wrong. The catch below surfaces the
        BOL so the booking is recoverable by hand. */
+    let shipmentRowId = null;
     try {
-    await mustQuery(
+    const ins = await mustQuery(
       /* FIXED 2026-08-31 — three problems with this INSERT:
          1. ship_date and est_delivery exist in the schema but were never
             written, so both stayed NULL. The Shipments list rendered
@@ -995,6 +1073,7 @@ async function bookShipment(req, res) {
         pickupConfirmation || null,
       ]
     );
+    shipmentRowId = ins && ins.insertId ? Number(ins.insertId) : null;
     } catch (dbErr) {
       /* The shipment IS booked at WWEX but we failed to record it. Report the
          failure loudly and hand back every identifier needed to recover it by
@@ -1015,6 +1094,69 @@ async function bookShipment(req, res) {
           `Record this BOL manually and void it in SpeedShip if it was not intended. ` +
           `Do not re-book — that would create a second shipment.`,
       });
+    }
+
+    /* ── Record WHICH PRODUCTS are on this BOL ─────────────────────────
+       The point of the whole multi-shipment feature. An order can carry
+       several shipments — 3 of 5 items now, the backordered 2 on their
+       own BOL in three weeks — and the customer has to be able to see
+       which of their items is on which tracking number. shipment_items
+       is where that lives.
+
+       safeQuery, NOT mustQuery, and deliberately so. The freight is
+       already booked and the shipments row is already written; failing
+       the request here would invite a re-book, which is the expensive
+       mistake. A missing item link is recoverable by hand from the
+       order; a duplicate BOL is not. The warning names the shipment so
+       it does not go unnoticed.
+
+       The over-assignment check runs against the DB rather than
+       trusting the form: the operator may have booked the earlier
+       shipment in another session, or left this tab open for an hour.
+       A line that would exceed its ordered qty is SKIPPED, not clamped
+       — a silently reduced quantity is a wrong record that looks
+       right. */
+    let itemWarning = null;
+    if (orderId && shipmentRowId && Array.isArray(lineItems) && lineItems.length) {
+      try {
+        const caps = await safeQuery(
+          `SELECT oi.id,
+                  oi.qty AS ordered,
+                  COALESCE(SUM(CASE WHEN s.status <> 'voided' THEN si.qty END), 0) AS taken
+             FROM order_items oi
+             LEFT JOIN shipment_items si ON si.order_item_id = oi.id
+             LEFT JOIN shipments      s  ON s.id = si.shipment_id AND s.id <> ?
+            WHERE oi.order_id = ?
+            GROUP BY oi.id, oi.qty`, [shipmentRowId, orderId]
+        );
+        const capMap = new Map(caps.map(r => [Number(r.id), Number(r.ordered) - Number(r.taken)]));
+
+        /* The rule itself lives in src/utils/shipmentAssignment.js so
+           gate_shipment_assignment.js can EXECUTE it rather than grep
+           this file for it. Do not reinline it here. */
+        const { accepted, rejected } = shipmentAssignment.planAssignments(lineItems, capMap);
+        const rows = accepted.map(a => [shipmentRowId, a.orderItemId, a.qty]);
+
+        if (rows.length) {
+          /* One statement, not a loop. A partial write here would leave a
+             shipment owning some of its items, which reads as a complete
+             record and is worse than owning none. */
+          await mustQuery(
+            `INSERT INTO shipment_items (shipment_id, order_item_id, qty) VALUES ` +
+            rows.map(() => '(?,?,?)').join(','),
+            rows.flat()
+          );
+        }
+        if (rejected.length) {
+          itemWarning = `Shipment ${booked.bolNumber || shipmentRowId} was booked, but these item links were not recorded: `
+                      + rejected.join('; ') + '. Check the order before shipping them again.';
+          console.error('[shipping] shipment_items rejected:', rejected.join('; '));
+        }
+      } catch (itemErr) {
+        itemWarning = `Shipment ${booked.bolNumber || shipmentRowId} was booked, but recording which products are on it failed `
+                    + `(${itemErr.sqlMessage || itemErr.message}). The customer will not see per-item tracking for this BOL until it is fixed.`;
+        console.error('[shipping] shipment_items insert failed:', itemErr.code, itemErr.sqlMessage || itemErr.message);
+      }
     }
 
     /* ── Mark the order shipped ────────────────────────────────────────
@@ -1079,7 +1221,7 @@ async function bookShipment(req, res) {
       }
     }
 
-    res.json({ ok: true, ...booked, pickupConfirmation, orderWarning });
+    res.json({ ok: true, ...booked, pickupConfirmation, orderWarning, itemWarning });
   } catch (err) {
     console.error('[shipping] bookShipment error:', err);
     res.status(500).json({ ok: false, error: err.message });

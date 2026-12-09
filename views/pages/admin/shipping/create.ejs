@@ -222,9 +222,14 @@ const meta = orderMeta           || null;
     <!-- Handling Units -->
     <div class="admin-card ship-full-col">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-        <h3 class="admin-card-title" style="margin:0">Handling Units &amp; Commodities</h3>
-        <button class="btn btn-sm btn-outline" data-act="addHU">+ Add Handling Unit</button>
+        <h3 class="admin-card-title" style="margin:0">Pallets &amp; Commodities</h3>
+        <button class="btn btn-sm btn-outline" data-act="addHU">+ Add Pallet</button>
       </div>
+      <%# Lines with units left that nobody has put on a pallet. Hidden
+          until there are some, and never blocking — items left off on
+          purpose (backordered, shipping next week) stay available for a
+          later BOL on this same order. %>
+      <div id="huUnassigned" class="ship-unassigned" style="display:none"></div>
       <div id="huList"></div>
     </div>
 
@@ -561,6 +566,14 @@ var _declaredValue = 0;
 /* ── Prefill Handling Units from server ───────────────────────── */
 var _prefillHUs = <%- JSON.stringify(prefillHandlingUnits || []) %>;
 
+/* The order's lines, for the per-pallet product picker. This list NEVER
+   goes to WWEX — the carrier is told class, cartons, dimensions and
+   weight, and nothing about what is actually on the skid. These exist so
+   the booking can record WHICH PRODUCTS rode on this shipment, which is
+   what lets the customer track a multi-vendor order whose items shipped
+   on different BOLs. Empty on a shipment booked with no order attached. */
+var ORDER_LINES = <%- JSON.stringify(typeof prefillOrderLines !== 'undefined' ? (prefillOrderLines || []) : []) %>;
+
 /* ── Seed HU rows on load ─────────────────────────────────────── */
 window.addEventListener('DOMContentLoaded', function() {
   if (_prefillHUs && _prefillHUs.length) {
@@ -656,9 +669,11 @@ function addHandlingUnit(d) {
         return '<option value="' + t.value + '"' + (d.huType === t.value ? ' selected' : '') + '>' + t.label + '</option>';
       }).join('');
 
-  var label = d.productName
-    ? (d.productName + (d.componentType ? ' — ' + d.componentType : '') + (d.sku ? ' <span class="hu-sku-badge">(' + d.sku + ')</span>' : ''))
-    : ('Handling Unit #' + n);
+  /* "Pallet 3", not "Handling Unit #3". The operator's word for the thing
+     is pallet; HU is the carrier's. The sequence number is the ordinal
+     among CURRENT rows, so deleting Pallet 2 of 3 leaves 1 and 2 rather
+     than 1 and 3 — see renumberHUs(). */
+  var label = 'Pallet ' + (document.querySelectorAll('.ship-hu-row').length + 1);
 
   var comms = (d.commodities && d.commodities.length) ? d.commodities : [{}];
 
@@ -677,6 +692,7 @@ function addHandlingUnit(d) {
     +   '<div class="adm-field"><label>Height (in)</label><input type="number" class="adm-input hu-height" min="1" value="' + (d.height || '') + '" placeholder="in"></div>'
     +   '<div class="adm-field"><label>Gross Weight (lbs)</label><input type="number" class="adm-input hu-weight" min="1" value="' + (d.grossWeight || '') + '" placeholder="lbs"></div>'
     + '</div>'
+    + buildItemPickerHTML(n, d.orderItemIds || [])
     + '<div class="ship-hu-commodities">'
     +   '<div class="ship-comm-header"><span class="ship-comm-title">Commodity</span></div>'
     +   '<div class="ship-comm-list" id="comm-list-' + n + '">'
@@ -686,6 +702,8 @@ function addHandlingUnit(d) {
     + '</div>';
 
   document.getElementById('huList').insertAdjacentHTML('beforeend', html);
+  renumberHUs();
+  refreshItemSummaries();
 }
 
 function buildCommodityHTML(huN, commN, c) {
@@ -716,9 +734,148 @@ function buildCommodityHTML(huN, commN, c) {
     + '</div>';
 }
 
+/* ── Items-on-pallet picker ────────────────────────────────────────
+   WHAT IS ON THE SKID, FOR US. None of this reaches WWEX: the carrier
+   gets class, carton count, dimensions and weight, and is indifferent to
+   whether the pallet holds vanities or bowling balls. These selections
+   exist so the booking can write shipment_items, which is the only thing
+   that lets a customer with a five-item multi-vendor order see which of
+   their items is on which BOL.
+
+   A line may be ticked on exactly ONE pallet of a shipment. Splitting a
+   qty-2 line across two pallets of the SAME BOL is physically fine but
+   buys nothing — the customer sees one tracking number either way — and
+   it doubles the chance of a miscount. Ticking it on pallet 2 therefore
+   unticks it on pallet 1 (see onItemPick). Splitting ACROSS SHIPMENTS is
+   the real requirement and is handled by remaining/assigned per line:
+   book 3 of 5 now, the backordered 2 on their own BOL later. */
+function buildItemPickerHTML(n, selectedIds) {
+  if (!ORDER_LINES.length) return '';          // no order attached — nothing to pick
+  var sel = (selectedIds || []).map(Number);
+
+  var rows = ORDER_LINES.map(function(li) {
+    var checked = sel.indexOf(Number(li.id)) !== -1;
+    /* Disabled only when fully shipped elsewhere AND not already ticked
+       here. The second half matters: without it a prefilled tick on a
+       partly-shipped line would render un-untickable. */
+    var spent   = (li.remaining === 0) && !checked;
+    var note    = li.assigned
+      ? ' <span class="hu-item-note">' + esc(li.assigned) + ' of ' + esc(li.qty)
+        + ' already on ' + esc(li.priorBols || 'another shipment') + '</span>'
+      : (li.qty > 1 ? ' <span class="hu-item-note">qty ' + esc(li.qty) + '</span>' : '');
+
+    /* A qty box only when there is a real choice to make. remaining > 1
+       is the "client ordered 3 of the same SKU" case: 1 can go on this
+       BOL and 2 on the next. At remaining === 1 a box would be a field
+       whose only legal value is 1 — noise that invites a typo. */
+    var qtyBox = li.remaining > 1
+      ? '<input type="number" class="hu-item-qty" min="1" max="' + esc(li.remaining) + '"'
+        + ' value="' + esc(li.remaining) + '" title="How many of this line on this pallet"'
+        + (spent ? ' disabled' : '') + '>'
+      : '';
+
+    return '<label class="hu-item-opt' + (spent ? ' is-spent' : '') + '">'
+      + '<input type="checkbox" class="hu-item-cb" value="' + esc(li.id) + '"'
+      +   (checked ? ' checked' : '') + (spent ? ' disabled' : '')
+      +   ' data-act="itemPick" data-on="change">'
+      + '<span>' + esc(li.name) + (li.sku ? ' <span class="hu-sku-badge">(' + esc(li.sku) + ')</span>' : '') + '</span>'
+      + note
+      + qtyBox
+      + '</label>';
+  }).join('');
+
+  return '<div class="ship-hu-items">'
+    + '<details class="hu-items-dd" id="hu-items-' + n + '">'
+    +   '<summary><span class="hu-items-count" id="hu-items-sum-' + n + '">No items selected</span>'
+    +   '<span class="hu-items-hint">Items on this pallet — not sent to the carrier</span></summary>'
+    +   '<div class="hu-items-list">' + rows + '</div>'
+    + '</details>'
+    + '</div>';
+}
+
+/* One line, one pallet. Unticking the same id everywhere else is what
+   enforces that — a guard here is cheaper than reconciling a double
+   count after the BOL is printed. */
+function onItemPick(cb) {
+  if (cb.checked) {
+    document.querySelectorAll('.hu-item-cb').forEach(function(other) {
+      if (other !== cb && other.value === cb.value) other.checked = false;
+    });
+  }
+  refreshItemSummaries();
+}
+
+/* The flat list the booking posts: which order lines, and how many of
+   each, ride on THIS shipment. Flat rather than per-pallet because
+   shipment_items is keyed (shipment_id, order_item_id) — tracking is per
+   BOL, and the carrier issues one BOL per shipment however many pallets
+   are on it. Which pallet held what is a packing detail with no customer
+   consequence, so it is not persisted; if that ever matters, the pallet
+   is the place to hang it, not this list. */
+function getLineAssignments() {
+  return Array.from(document.querySelectorAll('.hu-item-cb:checked')).map(function(cb) {
+    var qtyEl = cb.closest('.hu-item-opt').querySelector('.hu-item-qty');
+    return {
+      orderItemId: parseInt(cb.value, 10),
+      /* No qty box means the line has exactly 1 unit left to ship. */
+      qty:         qtyEl ? (parseInt(qtyEl.value, 10) || 1) : 1,
+    };
+  }).filter(function(a) { return !isNaN(a.orderItemId) && a.qty > 0; });
+}
+
+function refreshItemSummaries() {
+  document.querySelectorAll('.ship-hu-row').forEach(function(hu) {
+    var sum = hu.querySelector('.hu-items-count');
+    if (!sum) return;
+    var picked = hu.querySelectorAll('.hu-item-cb:checked');
+    sum.textContent = picked.length === 0 ? 'No items selected'
+      : picked.length === 1 ? '1 item on this pallet'
+      : picked.length + ' items on this pallet';
+    sum.classList.toggle('is-empty', picked.length === 0);
+  });
+  renderUnassignedWarning();
+}
+
+/* Every line with units left must end up on some pallet before booking.
+   Shown rather than silently blocked: a line left off ON PURPOSE (it is
+   backordered, it ships next week) is a legitimate state, and the
+   operator is the one who knows which. validateStep1 only hard-blocks
+   when NOTHING is assigned. */
+function renderUnassignedWarning() {
+  var box = document.getElementById('huUnassigned');
+  if (!box || !ORDER_LINES.length) return;
+
+  var picked = new Set();
+  document.querySelectorAll('.hu-item-cb:checked').forEach(function(cb) { picked.add(cb.value); });
+
+  var missing = ORDER_LINES.filter(function(li) {
+    return li.remaining > 0 && !picked.has(String(li.id));
+  });
+
+  if (!missing.length) {
+    box.style.display = 'none';
+    box.textContent   = '';
+    return;
+  }
+  box.style.display = '';
+  box.innerHTML = '<strong>Not on any pallet yet:</strong> '
+    + missing.map(function(li) { return esc(li.name); }).join(', ')
+    + '. Leave them off if they ship separately — they stay available for a later BOL on this order.';
+}
+
 function removeHU(n) {
   var el = document.getElementById('hu-' + n);
   if (el) el.remove();
+  renumberHUs();
+  refreshItemSummaries();
+}
+
+/* Relabel after a removal so the headers read 1..N with no gap. Purely
+   cosmetic — every lookup is by element id, never by the label. */
+function renumberHUs() {
+  document.querySelectorAll('.ship-hu-row .ship-hu-label').forEach(function(lbl, i) {
+    lbl.textContent = 'Pallet ' + (i + 1);
+  });
 }
 
 function getProductType() {
@@ -743,7 +900,18 @@ function getHandlingUnits() {
         weight:       parseFloat((cr.querySelector('.comm-weight') || {}).value) || null,
       };
     });
+    /* OUR data, not the carrier's. Safe to carry inside handlingUnits[]
+       because BOTH handlingUnitList mappers in shippingController build
+       their WWEX objects field by field from named properties — they
+       whitelist, they do not spread — so an extra key here cannot leak
+       into a rate request or a BOL. Carried per pallet rather than as one
+       flat list because that is how the operator picks it. */
+    var orderItemIds = Array.from(hu.querySelectorAll('.hu-item-cb:checked'))
+      .map(function(cb) { return parseInt(cb.value, 10); })
+      .filter(function(v) { return !isNaN(v); });
+
     return {
+      orderItemIds: orderItemIds,
       huType:      (hu.querySelector('.hu-type')      || {}).value || 'BOX',
       count:       parseInt((hu.querySelector('.hu-count')   || {}).value) || 1,
       stackable:   (hu.querySelector('.hu-stackable') || {}).value === 'Y',
@@ -1935,6 +2103,12 @@ function bookShipment() {
       insured:              _insuranceMode === 'insured',
       estimatedDelivery:    _selected.estimatedDelivery || null,
       orderId:              _orderId || null,
+      /* Which of the order's lines ride on THIS BOL. Written to
+         shipment_items, never forwarded to WWEX. An empty array is
+         legitimate — a shipment booked with no order attached has no
+         lines to claim — so the server treats [] as "nothing to record",
+         not as an error. */
+      lineItems:            getLineAssignments(),
       schedulePickup:       schedPick,
       pickupDate:           pickupDate,
       pickupReadyTime:      document.getElementById(_prId) ? document.getElementById(_prId).value + ':00' : '08:00:00',
@@ -1973,6 +2147,17 @@ function bookShipment() {
                + 'background:#fffbeb;border-radius:6px;color:#7c5300;font-size:.82rem;line-height:1.45">'
                + '<strong>⚠ Order not updated</strong><br>'
                + String(d.orderWarning).replace(/</g, '&lt;')
+               + '</div>';
+    }
+    /* Same treatment for the item links. Separate banner, separate
+       heading: "order not updated" and "we do not know what is on this
+       BOL" are different problems with different fixes, and merging them
+       into one warning guarantees whichever is rarer gets ignored. */
+    if (d.itemWarning) {
+      details += '<div style="margin-top:12px;padding:10px 12px;border:1px solid #f0b429;'
+               + 'background:#fffbeb;border-radius:6px;color:#7c5300;font-size:.82rem;line-height:1.45">'
+               + '<strong>⚠ Product links not recorded</strong><br>'
+               + String(d.itemWarning).replace(/</g, '&lt;')
                + '</div>';
     }
     document.getElementById('successDetails').innerHTML = details;
@@ -2093,6 +2278,7 @@ Object.assign(window.BVO_ACTIONS, {
   closeCommPicker:()       => closeCommodityPicker(),
   filterComm:     ()       => filterCommodities(),
   applyCommodity: (el, a1) => applyCommodity(a1),
+  itemPick:       (el)     => onItemPick(el),
 });
 </script>
 
@@ -2104,6 +2290,23 @@ Object.assign(window.BVO_ACTIONS, {
 .ship-step.done   { background:#f0fff4;color:#276749 }
 .ship-step-num { width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700;flex-shrink:0 }
 .ship-step.done .ship-step-num { background:#276749;color:#fff }
+
+/* Items-on-pallet picker. Deliberately visually distinct from the
+   commodity fields next to it: commodities go to the carrier, these do
+   not, and an operator who confuses the two mis-declares a shipment. */
+.ship-hu-items   { margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e0 }
+.hu-items-dd summary { cursor:pointer;display:flex;align-items:center;gap:10px;font-size:.85rem;font-weight:700;color:#2d3748;list-style:none }
+.hu-items-dd summary::-webkit-details-marker { display:none }
+.hu-items-dd summary::before { content:'▸';font-size:.75rem;color:#718096 }
+.hu-items-dd[open] summary::before { content:'▾' }
+.hu-items-count  { color:#276749 }
+.hu-items-count.is-empty { color:#9b2c2c }
+.hu-items-hint   { font-weight:400;font-size:.75rem;color:#a0aec0 }
+.hu-items-list   { margin-top:8px;display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;padding:8px;background:#f7fafc;border:1px solid #e2e8f0;border-radius:6px }
+.hu-item-opt     { display:flex;align-items:center;gap:8px;font-size:.85rem;cursor:pointer;padding:3px 2px }
+.hu-item-opt.is-spent { opacity:.5;cursor:not-allowed }
+.hu-item-note    { font-size:.75rem;color:#718096;margin-left:auto;white-space:nowrap }
+.ship-unassigned { background:#fffaf0;border:1px solid #f6ad55;border-radius:6px;padding:10px 14px;margin-bottom:12px;font-size:.85rem;color:#744210 }
 
 .ship-panel-grid { display:grid;grid-template-columns:1fr 1fr;gap:16px }
 .ship-full-col   { grid-column:1/-1 }
@@ -2130,7 +2333,10 @@ Object.assign(window.BVO_ACTIONS, {
 .ship-hu-row         { background:#f7fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:12px;overflow:hidden }
 .ship-hu-header      { display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#edf2f7;border-bottom:1px solid #e2e8f0 }
 .ship-hu-label       { font-weight:600;font-size:.85rem;color:#1a2e4a }
-.hu-sku-badge        { font-weight:400;color:#718096;font-size:.78rem }
+/* .hu-sku-badge MOVED to public/css/site4.css on 2026-12-09. The order
+   detail page now names products too, and two definitions of one badge
+   would drift apart — a page-scoped copy here wins over the stylesheet
+   through document order, so the divergence would be invisible. */
 .ship-hu-dims        { display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;padding:10px 14px;border-bottom:1px solid #e2e8f0 }
 .ship-hu-commodities { padding:8px 14px 12px }
 .ship-comm-header    { margin-bottom:6px }

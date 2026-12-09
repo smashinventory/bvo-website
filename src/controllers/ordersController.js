@@ -442,9 +442,67 @@ exports.detail = async (req, res, next) => {
     const [[vendorPo]] = await bvoPool.query(
       'SELECT * FROM vendor_purchase_orders WHERE order_id = ? LIMIT 1', [id]
     );
-    const [[shipment]] = await bvoPool.query(
-      'SELECT * FROM shipments WHERE order_id = ? LIMIT 1', [id]
+    /* ── EVERY shipment on the order, not just one ─────────────────────
+       REWRITTEN 2026-12-09. This was `... WHERE order_id = ? LIMIT 1`.
+       An order can now carry several shipments — the backordered items
+       ship on their own BOL weeks later — and LIMIT 1 meant the detail
+       page showed one of them and silently hid the rest. The operator
+       would see a delivered shipment and conclude the order was complete.
+
+       Newest first: the one most likely being asked about. */
+    const [shipments] = await bvoPool.query(
+      `SELECT * FROM shipments WHERE order_id = ? ORDER BY id DESC`, [id]
     );
+
+    /* Which products ride on which shipment. One query for all of them
+       rather than one per shipment — an order with four BOLs would
+       otherwise be four extra round trips on every page load.
+
+       LEFT JOIN products, not INNER: order_items keeps its own name
+       snapshot and a product can be deleted from the catalogue long
+       after it shipped. Joining strictly would make those lines vanish
+       from the shipment that carried them. */
+    const shipIds = shipments.map(s => s.id);
+    const [shipItemRows] = shipIds.length
+      ? await bvoPool.query(
+          `SELECT si.shipment_id, si.qty,
+                  oi.id   AS order_item_id,
+                  oi.name AS product_name,
+                  oi.qty  AS ordered_qty,
+                  p.sku, p.slug
+             FROM shipment_items si
+             JOIN order_items oi ON oi.id = si.order_item_id
+             LEFT JOIN products p ON p.id = oi.product_id
+            WHERE si.shipment_id IN (?)
+            ORDER BY si.shipment_id DESC, oi.id ASC`, [shipIds])
+      : [[]];
+
+    /* Keyed by shipment id so the template never scans the whole list
+       per card. Plain object, not a Map — EJS reads it with [] either
+       way and an object survives any future JSON round trip. */
+    const shipmentItems = {};
+    for (const r of shipItemRows) {
+      (shipmentItems[r.shipment_id] = shipmentItems[r.shipment_id] || []).push(r);
+    }
+
+    /* Lines on no live shipment at all — the backordered remainder, or
+       an order nobody has booked yet. Surfaced because "what is still
+       waiting to go out" is the question the operator actually has, and
+       deriving it by eye from several BOLs is where mistakes happen. */
+    const liveShipIds = new Set(shipments.filter(s => s.status !== 'voided').map(s => s.id));
+    const assignedQty = new Map();
+    for (const r of shipItemRows) {
+      if (!liveShipIds.has(r.shipment_id)) continue;   // a voided BOL gives the units back
+      assignedQty.set(r.order_item_id, (assignedQty.get(r.order_item_id) || 0) + Number(r.qty));
+    }
+
+    /* ⚠️ The legacy single-shipment local. Dozens of blocks in
+       detail.ejs read `shipment` directly, and the manual-tracking form
+       genuinely edits ONE row. Kept as the newest live shipment so those
+       blocks keep working; the per-shipment cards read `shipments`.
+       Do not use this to answer "is the order fully shipped". */
+    const shipment = shipments.find(s => s.status !== 'voided') || shipments[0] || null;
+
     const [returns] = await bvoPool.query(
       'SELECT * FROM order_returns WHERE order_id = ? ORDER BY requested_at DESC', [id]
     );
@@ -503,7 +561,14 @@ exports.detail = async (req, res, next) => {
       order,
       items,
       vendorPo:   vendorPo || null,
-      shipment:   shipment || null,
+      shipment:   shipment || null,   // legacy single — see the note where it is derived
+      shipments,                      // every shipment on the order, newest first
+      shipmentItems,                  // shipment_id -> the product lines it carries
+      /* order_item_id -> units already on a live shipment. The template
+         subtracts from oi.qty to show what is still to go out. A Map, so
+         the template must use .get() — a plain object would silently
+         return undefined for a numeric key read as a string. */
+      shippedQtyByItem: assignedQty,
       /* The MODULE, not a precomputed boolean. The view asks it several
          questions — mode, label, number, link — and passing one answer
          would mean the others got re-derived in the template, which is
@@ -841,15 +906,31 @@ exports.bookShipment = async (req, res) => {
 
     if (!booking.ok) return res.status(500).json({ ok: false, error: booking.error });
 
-    // Upsert shipment record
-    const [[existingShip]] = await conn.query('SELECT id FROM shipments WHERE order_id = ?', [id]);
+    /* Upsert shipment record.
+       ⚠️ REWRITTEN 2026-12-09. This used to find the order's shipment with
+       `WHERE order_id = ?` and then UPDATE `WHERE order_id=?`. That was
+       safe only while order_id was UNIQUE on shipments — it no longer is,
+       because an order can now carry several shipments (3 items now, the
+       2 backordered ones on their own BOL later). Left as it was, booking
+       a second shipment here would have overwritten the BOL, tracking
+       number and carrier of EVERY shipment already on the order, pointing
+       the customer's first tracking link at the wrong truck.
+
+       Two changes: pick the most recent LIVE shipment (a voided one must
+       not be resurrected), and key the UPDATE on that row's id. */
+    const [[existingShip]] = await conn.query(
+      `SELECT id FROM shipments
+        WHERE order_id = ? AND status <> 'voided'
+        ORDER BY id DESC LIMIT 1`, [id]
+    );
     if (existingShip) {
       await conn.query(
         `UPDATE shipments SET wwex_shipment_id=?, ship_type=?, carrier=?, service_level=?, tracking_number=?,
          bol_number=?, bol_url=?, rate_quoted=?, rate_charged=?, status='booked', estimated_delivery=?, shipped_at=NOW()
-         WHERE order_id=?`,
+         WHERE id=?`,
         [booking.shipmentId, ship_type, carrier, service_level, booking.trackingNumber,
-         booking.bolNumber, booking.bolUrl, rate_amount, rate_amount, estimated_delivery || null, id]
+         booking.bolNumber, booking.bolUrl, rate_amount, rate_amount, estimated_delivery || null,
+         existingShip.id]
       );
     } else {
       await conn.query(
@@ -989,8 +1070,23 @@ exports.saveTracking = async (req, res) => {
       'SELECT id, status FROM orders WHERE id = ? LIMIT 1', [id]);
     if (!order) { await conn.rollback(); return res.status(404).send('No such order'); }
 
+    /* ⚠️ ORDER BY ADDED 2026-12-09. This was a bare
+       `WHERE order_id = ?` with no ORDER BY and no LIMIT, which was
+       deterministic only while order_id was UNIQUE on shipments. It is
+       not any more — an order can carry several shipments — so on an
+       order with both a manual row and a WWEX row, whichever row MySQL
+       happened to return first decided whether this form worked or
+       refused. Same input, different answer on different days.
+
+       This form edits the order's HAND-ENTERED shipment, so hand-entered
+       rows are preferred explicitly. If there is no manual row but there
+       is a WWEX one, `existing` holds the WWEX row and the guard below
+       refuses — which is the intended outcome. */
     const [[existing]] = await conn.query(
-      'SELECT id, entry_source FROM shipments WHERE order_id = ?', [id]);
+      `SELECT id, entry_source FROM shipments
+        WHERE order_id = ?
+        ORDER BY (entry_source = 'manual') DESC, id DESC
+        LIMIT 1`, [id]);
 
     /* ⚠️ REFUSES TO OVERWRITE A WWEX BOOKING. A real booking carries a
        product_transaction_id used to void it and to pull documents;
@@ -1082,8 +1178,26 @@ exports.notifyTracking = async (req, res) => {
         WHERE o.id = ? LIMIT 1`, [id]);
     if (!order) return res.status(404).send('No such order');
 
-    const [[shipment]] = await bvoPool.query(
-      'SELECT * FROM shipments WHERE order_id = ? LIMIT 1', [id]);
+    /* ── WHICH shipment this email is about ───────────────────────────
+       REWRITTEN 2026-12-09. This was `WHERE order_id = ? LIMIT 1` with
+       no ORDER BY, which was fine while an order had one shipment. It
+       no longer does. On a split order the customer could be sent the
+       backordered items' tracking number for the shipment that already
+       arrived, or vice versa — whichever row MySQL returned first.
+
+       The form posts the shipment it is sitting next to. Falling back
+       to the newest live one keeps the older single-shipment callers
+       working rather than 400-ing them. Voided rows are excluded: a
+       cancelled BOL's number tracks nothing. */
+    const wantShipment = parseInt(req.body.shipmentId, 10);
+    const [[shipment]] = Number.isInteger(wantShipment) && wantShipment > 0
+      ? await bvoPool.query(
+          'SELECT * FROM shipments WHERE id = ? AND order_id = ? LIMIT 1',
+          [wantShipment, id])                  // order_id too — an id alone would let
+                                               // one order's button email another's BOL
+      : await bvoPool.query(
+          `SELECT * FROM shipments WHERE order_id = ? AND status <> 'voided'
+            ORDER BY id DESC LIMIT 1`, [id]);
     if (!shipMode.isTrackable(shipment)) {
       return res.status(400).send('No trackable shipment on this order yet.');
     }
@@ -1091,8 +1205,36 @@ exports.notifyTracking = async (req, res) => {
     const to = order.customer_email || order.guest_email;
     if (!to) return res.status(400).send('No email address on this order.');
 
-    const [[firstItem]] = await bvoPool.query(
-      'SELECT name FROM order_items WHERE order_id = ? LIMIT 1', [id]);
+    /* ⚠️ THE PRODUCTS ON THIS BOL, not the order's first line.
+       This used to read `SELECT name FROM order_items WHERE order_id = ?
+       LIMIT 1`, so a two-shipment order sent BOTH emails naming the same
+       product — "Your Vanity has shipped" with the mirror's tracking
+       number in it. The customer then tracks the wrong parcel and calls.
+
+       Falls back to the order's first line when this shipment has no
+       product links (anything booked before 2026-12-09, or entered by
+       hand). That is the old behaviour, which is wrong-ish but no worse
+       than it was, and better than an email with a blank product name. */
+    const [shipLines] = await bvoPool.query(
+      `SELECT oi.name
+         FROM shipment_items si
+         JOIN order_items oi ON oi.id = si.order_item_id
+        WHERE si.shipment_id = ?
+        ORDER BY oi.id ASC`, [shipment.id]);
+
+    const [[firstItem]] = shipLines.length
+      ? [shipLines]
+      : await bvoPool.query(
+          'SELECT name FROM order_items WHERE order_id = ? LIMIT 1', [id]);
+
+    /* Two items read naturally joined by "and"; three or more would make
+       a subject line nobody reads, so they get a count instead. */
+    const shippedNames = shipLines.map(r => r.name).filter(Boolean);
+    const productLabel =
+        shippedNames.length === 1 ? shippedNames[0]
+      : shippedNames.length === 2 ? `${shippedNames[0]} and ${shippedNames[1]}`
+      : shippedNames.length  >  2 ? `${shippedNames[0]} and ${shippedNames.length - 1} other items`
+      : (firstItem?.name || PRODUCT_FALLBACK);
 
     const parcel = shipMode.isParcel(shipment);
 
@@ -1100,8 +1242,10 @@ exports.notifyTracking = async (req, res) => {
       customer_first_name: order.customer_first || order.ship_first_name || 'there',
       /* No 'your vanity' fallback. The old default said vanity for an
          order of faucets or samples, which is the same freight-shaped
-         assumption this whole scope has been unpicking. */
-      product_name:        firstItem?.name || PRODUCT_FALLBACK,
+         assumption this whole scope has been unpicking.
+
+         Now names what is on THIS BOL — see productLabel above. */
+      product_name:        productLabel,
       order_number:        order.order_number,
       carrier:             shipment.carrier || (parcel ? 'the carrier' : 'the freight carrier'),
       tracking_number:     shipMode.trackingNumber(shipment),

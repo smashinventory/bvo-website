@@ -382,3 +382,30 @@
 .wc-seg button:last-child{ border-right:0; }
 .wc-seg button:hover{ background:#f6f7f9; }
 .wc-seg button.on{ background:#8a6a3b; color:#fff; font-weight:600; }
+
+/* ── Per-shipment product lists on the order detail page (2026-12-09) ──
+   An order can carry several BOLs, so each shipment card names the
+   products it is actually carrying, and a separate panel lists whatever
+   is on no live BOL yet. Styled quietly: these are reference lists the
+   operator scans, not calls to action. */
+.ship-card-bol          { font-size:.72rem;font-weight:600;letter-spacing:.02em;color:#4a5568;
+                          background:#edf2f7;border-radius:4px;padding:2px 7px;margin-left:8px }
+.ship-card-items        { margin:0 0 12px;padding:10px 12px;background:#f7fafc;
+                          border:1px solid #e2e8f0;border-radius:6px }
+.ship-card-items-label  { display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;
+                          letter-spacing:.04em;color:#718096;margin-bottom:6px }
+.ship-outstanding       { list-style:none;margin:0;padding:0;font-size:.85rem }
+.ship-outstanding li    { display:flex;align-items:center;gap:6px;padding:3px 0;
+                          border-bottom:1px solid rgba(0,0,0,.04) }
+.ship-outstanding li:last-child { border-bottom:0 }
+.ship-outstanding a     { color:#2b6cb0;text-decoration:none }
+.ship-outstanding a:hover { text-decoration:underline }
+.ship-item-qty          { margin-left:auto;font-size:.75rem;color:#718096;white-space:nowrap }
+/* ⚠️ ONE DEFINITION, ON PURPOSE. This lived in the inline <style> block
+   of views/pages/admin/shipping/create.ejs and was briefly duplicated
+   here with different values — a page-scoped copy wins on the shipping
+   screen through document order, so the same badge would have rendered
+   two sizes on two pages and nobody would have known which was intended.
+   Moved here (site4.css loads on every admin page) and deleted there.
+   Values are the originals from create.ejs. */
+.hu-sku-badge           { font-weight:400;color:#718096;font-size:.78rem }

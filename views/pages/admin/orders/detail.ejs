@@ -706,17 +706,60 @@ const disputeOpen = order.dispute_id
       <% } %>
     </div>
 
+    <%/* ── SHIPMENTS ──────────────────────────────────────────────────
+         ONE CARD PER SHIPMENT, not one card for the order. REWRITTEN
+         2026-12-09: this panel used to render a single `shipment` row
+         because the controller fetched it with LIMIT 1. An order can now
+         carry several — the two backordered items go out on their own
+         BOL three weeks later — and showing only one meant an operator
+         could see "delivered" and conclude the order was complete while
+         half of it sat unbooked.
+
+         Each card names the products it carries, which is the whole
+         point of shipment_items: it is what lets anyone answer "where
+         is the mirror" on an order whose items left on different
+         trucks.
+
+         `shipment` (singular) is still in scope for the manual-tracking
+         form below, which genuinely edits one row. Do not use it here. */%>
+    <% const _liveShipments = (typeof shipments !== 'undefined' ? shipments : (shipment ? [shipment] : [])); %>
+    <% const _shipItems = (typeof shipmentItems !== 'undefined' ? shipmentItems : {}); %>
+
+    <%/* What is still waiting to go out. Computed in the controller from
+         live shipments only, so a voided BOL hands its units back. Shown
+         ABOVE the shipment cards because it is the question the operator
+         came to the page with. */%>
+    <% const _shippedQty = (typeof shippedQtyByItem !== 'undefined' && shippedQtyByItem) ? shippedQtyByItem : new Map(); %>
+    <% const _outstanding = (items || []).map(function(it) {
+         const gone = Number(_shippedQty.get ? (_shippedQty.get(it.id) || 0) : 0);
+         return { name: it.name, left: Math.max(0, Number(it.qty || 1) - gone), ordered: Number(it.qty || 1) };
+       }).filter(function(r) { return r.left > 0; }); %>
+    <% if (_liveShipments.length && _outstanding.length) { %>
+      <div class="admin-card" style="border-left:4px solid #f6ad55">
+        <h3 class="admin-card-title" style="margin-bottom:8px">Still to ship</h3>
+        <p class="admin-card-hint" style="margin:0 0 10px">
+          On the order but not on any live BOL. Normal while items are backordered.
+        </p>
+        <ul class="ship-outstanding">
+          <% _outstanding.forEach(function(r) { %>
+            <li><%= r.name %><% if (r.ordered > 1) { %>
+              <span class="ship-item-qty"><%= r.left %> of <%= r.ordered %> left</span><% } %></li>
+          <% }); %>
+        </ul>
+        <a href="/admin/shipping/create?orderId=<%= order.id %>" class="btn btn-outline btn-sm" style="margin-top:10px">
+          Book another shipment
+        </a>
+      </div>
+    <% } %>
+
     <!-- Shipment -->
+    <% if (!_liveShipments.length || (_liveShipments.length === 1 && _liveShipments[0].status === 'quote_pending')) { %>
     <div class="admin-card">
       <h3 class="admin-card-title">
-        <% if (!shipment) { %><span class="rag-dot rag-dot--grey"></span>
-        <% } else if (shipment.status === 'delivered') { %><span class="rag-dot rag-dot--green"></span>
-        <% } else if (shipment.status === 'exception') { %><span class="rag-dot rag-dot--red"></span>
-        <% } else { %><span class="rag-dot rag-dot--yellow"></span><% } %>
+        <span class="rag-dot rag-dot--grey"></span>
         Shipment (WWEX)
         <% if (wwexMode === 'stub') { %><span class="admin-badge admin-badge--warn">Stub Mode</span><% } %>
       </h3>
-      <% if (!shipment || shipment.status === 'quote_pending') { %>
         <p class="admin-card-hint">No shipment booked yet.</p>
         <a href="/admin/shipping/create?orderId=<%= order.id %>"
            class="btn btn-primary"
@@ -726,9 +769,56 @@ const disputeOpen = order.dispute_id
         <p style="margin-top:8px;font-size:.78rem;color:#718096">
           Opens the WWEX shipping form pre-filled with this order's items, dimensions, and delivery address.
         </p>
-      <% } else { %>
+    </div>
+    <% } %>
+
+    <% _liveShipments.forEach(function(sh, _i) { %>
+    <div class="admin-card">
+      <h3 class="admin-card-title">
+        <% if (sh.status === 'delivered') { %><span class="rag-dot rag-dot--green"></span>
+        <% } else if (sh.status === 'exception') { %><span class="rag-dot rag-dot--red"></span>
+        <% } else if (sh.status === 'voided') { %><span class="rag-dot rag-dot--grey"></span>
+        <% } else { %><span class="rag-dot rag-dot--yellow"></span><% } %>
+        <%/* Numbered only when there is more than one. "Shipment 1 of 1"
+             reads like something is missing. */%>
+        Shipment<% if (_liveShipments.length > 1) { %> <%= _liveShipments.length - _i %> of <%= _liveShipments.length %><% } %>
+        <% if (sh.bol_number) { %><span class="ship-card-bol">BOL <%= sh.bol_number %></span><% } %>
+        <% if (sh.status === 'voided') { %><span class="admin-badge">voided</span><% } %>
+        <% if (wwexMode === 'stub') { %><span class="admin-badge admin-badge--warn">Stub Mode</span><% } %>
+      </h3>
+
+      <%/* ── WHAT IS ON THIS BOL ───────────────────────────────────
+           Empty is a real and reportable state, not a rendering bug:
+           shipments booked before 2026-12-09, and any row created by
+           the manual-tracking form below, have no product links. Saying
+           so beats showing an empty box. */%>
+      <% const _myItems = _shipItems[sh.id] || []; %>
+      <div class="ship-card-items">
+        <% if (_myItems.length) { %>
+          <span class="ship-card-items-label">Products on this shipment</span>
+          <ul class="ship-outstanding">
+            <% _myItems.forEach(function(ci) { %>
+              <li>
+                <% if (ci.slug) { %><a href="/products/<%= ci.slug %>" target="_blank"><%= ci.product_name %></a>
+                <% } else { %><%= ci.product_name %><% } %>
+                <% if (ci.sku) { %><span class="hu-sku-badge">(<%= ci.sku %>)</span><% } %>
+                <% if (Number(ci.ordered_qty) > 1) { %>
+                  <span class="ship-item-qty"><%= ci.qty %> of <%= ci.ordered_qty %></span>
+                <% } %>
+              </li>
+            <% }); %>
+          </ul>
+        <% } else { %>
+          <p class="admin-card-hint" style="margin:0">
+            No products linked to this shipment — booked before per-item tracking,
+            or entered by hand. The customer sees the order's tracking, not per-item.
+          </p>
+        <% } %>
+      </div>
+
+      <% { const shipment = sh; %>
         <div class="detail-meta">
-          <div class="detail-meta-row"><span>Status</span><span class="rag-pill rag-pill--<%= shipment.status === 'delivered' ? 'green' : shipment.status === 'exception' ? 'red' : 'yellow' %>"><%= shipment.status.replace(/_/g,' ') %></span></div>
+          <div class="detail-meta-row"><span>Status</span><span class="rag-pill rag-pill--<%= shipment.status === 'delivered' ? 'green' : shipment.status === 'exception' ? 'red' : 'yellow' %>"><%= String(shipment.status || '').replace(/_/g,' ') || '—' %></span></div>
           <%/* Mode shown explicitly. It decides what the CUSTOMER is told —
                appointment call vs left at the door — so it must be visible
                to whoever enters it, not buried in a column. */%>
@@ -765,7 +855,40 @@ const disputeOpen = order.dispute_id
         <% if (shipment.bol_url) { %>
         <a href="<%= shipment.bol_url %>" target="_blank" class="btn btn-outline btn-sm" style="margin-top:12px">Download BOL</a>
         <% } %>
+
+        <%/* ── SHIPPED EMAIL, PER SHIPMENT ────────────────────────────
+             MOVED HERE 2026-12-09 from the manual-tracking block below,
+             which had one button for the whole order. On a split order
+             that button sent one email for whichever shipment the query
+             happened to return — so the customer got the backordered
+             items' tracking number for the shipment that already
+             arrived. The button belongs next to the BOL it is about,
+             and it posts that BOL's id so the server cannot pick a
+             different one.
+
+             Not shown on a voided row: a cancelled BOL's number tracks
+             nothing, and emailing it would generate the support call
+             this feature exists to prevent. */%>
+        <% if (shipment.status !== 'voided' && shipMode.isTrackable(shipment)) { %>
+        <form method="POST" action="/admin/orders/<%= order.id %>/tracking/notify"
+              style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border-card)">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="shipmentId" value="<%= shipment.id %>">
+          <button type="submit" class="btn btn-outline btn-sm">
+            Send shipped email<% if (_liveShipments.length > 1) { %> for this shipment<% } %>
+          </button>
+          <p style="margin:6px 0 0;font-size:.75rem;color:#718096">
+            Check the tracking link above works first. Wording follows the mode
+            you chose — freight promises an appointment call, parcel does not.<%
+            if (_myItems.length) { %> Names <%= _myItems.length === 1 ? 'the product' : 'the products' %> on this BOL.<% } %>
+          </p>
+        </form>
+        <% } %>
       <% } %>
+    </div>
+    <% }); %>
+
+    <div class="admin-card">
 
       <%/* ── MANUAL TRACKING ENTRY ──────────────────────────────────
            For orders the VENDOR ships, where we never touch WWEX and are
@@ -778,8 +901,21 @@ const disputeOpen = order.dispute_id
            appointment call. Making someone pick is the point.
 
            Always rendered, not only when empty: a typo'd number must be
-           correctable. order_id is UNIQUE on shipments, so the handler
-           upserts — saving again corrects the row rather than erroring.
+           correctable. The handler upserts, so saving again corrects the
+           row rather than erroring.
+
+           ⚠️ COMMENT CORRECTED 2026-12-09. It used to say "order_id is
+           UNIQUE on shipments" as the reason the upsert was safe. That
+           index was dropped so an order could carry several shipments.
+           The handler now picks the order's HAND-ENTERED row explicitly
+           and keys its UPDATE on that row's id — a bare WHERE order_id=?
+           would rewrite every BOL on the order. This form edits the
+           manual row only; WWEX bookings are the Shipping screen's job.
+
+           A row created here has no shipment_items, so the card above
+           will say no products are linked to it. That is accurate: this
+           form captures a number somebody read to us over the phone and
+           has no way to know which items the vendor actually put on it.
 
            No inline onsubmit/onclick anywhere: CSP refuses inline
            handlers silently, which is how destructive buttons lost their
@@ -844,17 +980,11 @@ const disputeOpen = order.dispute_id
           <span style="margin-left:8px;font-size:.75rem;color:#718096">Saves only — no email is sent.</span>
         </form>
 
-        <% if (shipment && shipMode.isTrackable(shipment)) { %>
-        <form method="POST" action="/admin/orders/<%= order.id %>/tracking/notify"
-              style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border-card)">
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <button type="submit" class="btn btn-outline btn-sm">Send shipped email to customer</button>
-          <p style="margin:6px 0 0;font-size:.75rem;color:#718096">
-            Check the tracking link above works first. Wording follows the mode
-            you chose — freight promises an appointment call, parcel does not.
-          </p>
-        </form>
-        <% } %>
+        <%/* The "Send shipped email" button used to live here, covering the
+             whole order. It is now on each shipment card above, because it
+             is about one BOL and has to post that BOL's id — see the note
+             there. Nothing replaces it here: after saving tracking, the
+             card above gains the button. */%>
       </details>
     </div>
 
