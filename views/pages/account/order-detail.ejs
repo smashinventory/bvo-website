@@ -42,29 +42,66 @@
          number. No placeholder, no "tracking pending" box: an empty
          tracking panel reads as a broken promise, and the owner's
          instruction was that this appears once tracking is entered. */%>
-    <% if (typeof tracking !== 'undefined' && tracking) { %>
+    <%/* ⚠️ ONE PANEL PER SHIPMENT. This rendered a single `tracking` object
+         because the model took LIMIT 1. An order can now ship on several
+         BOLs — the in-stock items go now, the backordered ones weeks later
+         — and the old version showed ONE number with nothing to suggest a
+         second shipment existed. The customer would track that BOL, watch
+         it deliver, and still be short half their order.
+
+         Falls back to [tracking] so the page still works if some other
+         caller renders it the old way. */%>
+    <% const _ships = (typeof shipments !== 'undefined' && shipments && shipments.length)
+         ? shipments
+         : ((typeof tracking !== 'undefined' && tracking) ? [tracking] : []); %>
+
+    <% if (_ships.length > 1) { %>
+      <%/* Said once, plainly, before the panels. Without this the two
+           cards read as a duplicate or a mistake. */%>
+      <p class="od-track-split">
+        Your order is coming in <strong><%= _ships.length %> shipments</strong>, each with its own
+        tracking. Items may arrive on different days.
+      </p>
+    <% } %>
+
+    <% _ships.forEach(function(sh, i) { %>
     <div class="od-track">
       <div class="od-track-top">
-        <p class="od-track-title">Your order has shipped</p>
-        <span class="order-status status-<%= tracking.status %>"><%= String(tracking.status).replace(/_/g,' ') %></span>
+        <p class="od-track-title">
+          <% if (_ships.length > 1) { %>Shipment <%= i + 1 %> of <%= _ships.length %><% }
+             else { %>Your order has shipped<% } %>
+        </p>
+        <span class="order-status status-<%= sh.status %>"><%= String(sh.status).replace(/_/g,' ') %></span>
       </div>
+
+      <%/* What is actually on this one. Only shown when we know: shipments
+           booked before 2026-12-09, and anything entered by hand, carry no
+           item links, and inventing a list would be worse than omitting it. */%>
+      <% if (sh.items && sh.items.length) { %>
+      <ul class="od-track-items">
+        <% sh.items.forEach(function(it) { %>
+          <li><%= it.name %><% if (it.qty > 1) { %> <span class="od-track-qty">× <%= it.qty %></span><% } %></li>
+        <% }); %>
+      </ul>
+      <% } %>
+
       <dl class="od-track-meta">
-        <% if (tracking.carrier) { %>
-        <div><dt>Carrier</dt><dd><%= tracking.carrier %></dd></div>
+        <% if (sh.carrier) { %>
+        <div><dt>Carrier</dt><dd><%= sh.carrier %></dd></div>
         <% } %>
         <%/* Same mode test as the tracking page — "PRO" is freight
              vocabulary a parcel customer has never seen. Keyed on
              product_type, never on the carrier name: FedEx Freight is
              LTL and FedEx Ground is parcel. */%>
-        <div><dt><%= shipMode.trackingLabel(tracking) %></dt>
-            <dd><%= shipMode.trackingNumber(tracking) %></dd></div>
-        <% if (tracking.service_level) { %>
-        <div><dt>Service</dt><dd><%= tracking.service_level %></dd></div>
+        <div><dt><%= shipMode.trackingLabel(sh) %></dt>
+            <dd><%= shipMode.trackingNumber(sh) %></dd></div>
+        <% if (sh.service_level) { %>
+        <div><dt>Service</dt><dd><%= sh.service_level %></dd></div>
         <% } %>
       </dl>
       <a href="/account/orders/<%= order.id %>/tracking" class="btn btn-navy od-track-btn">Track Your Order</a>
     </div>
-    <% } %>
+    <% }); %>
 
     <%/* ── ITEMS ───────────────────────────────────────────────────
          name is the SNAPSHOT taken at order time, not the product's

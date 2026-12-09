@@ -1,5 +1,4 @@
 {
-  "v": 50,
-  "sha256": "99baf4f0a4df94251f7be36c8b0187365ecc0dbd2e81588c6fc790b61abf142a",
-  "why": "Bumped together, always. gate_bundle_cache_bust.js recomputes the hash and fails if the bundle changed without the version moving - the exact miss that left a real phone on the old stylesheet after the inline override was removed."
+  "v": 51,
+  "sha256": "c164213e74c87a3df44f658161ab217f10dc0359806adaa48f93910ff232eb6e"
 }

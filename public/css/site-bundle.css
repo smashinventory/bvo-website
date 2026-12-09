@@ -202,6 +202,25 @@ p.section-title,p.newsletter-heading,p.product-title,p.cat-title{margin-top:0}p.
    this comment fail it. Comment-vs-code, again. */
 
 
+/* ── Customer-facing multi-shipment tracking (2026-12-09) ─────────────
+   ⚠️ DELIBERATELY ABOVE THE ORDER MANAGEMENT BANNER. These are PUBLIC
+   rules — /account/orders/:id and its tracking page. Everything below
+   that banner is admin-only and never reaches site-bundle.css, which is
+   the only stylesheet the storefront loads. An earlier version of this
+   edit appended to the end of the file, which would have put customer
+   styling somewhere no customer could ever load it. That is precisely
+   the silent subtraction gate_bundle_slice exists to catch.
+   Add the identical block to site-bundle.css and run that gate. */
+.od-track-split   { background:#F4F7F4;border-left:3px solid var(--color-sage,#5a7a5a);
+                    border-radius:6px;padding:10px 14px;margin:0 0 12px;
+                    font-size:.9rem;line-height:1.5 }
+.od-track-items   { list-style:none;margin:10px 0 0;padding:0;font-size:.875rem }
+.od-track-items li{ padding:4px 0;border-bottom:1px solid rgba(0,0,0,.05) }
+.od-track-items li:last-child { border-bottom:0 }
+.od-track-qty     { color:#718096;font-size:.8rem }
+.ot-ship-head     { margin-top:26px }
+.ot-ship-head:first-of-type { margin-top:14px }
+
 /* ==== ORDER DETAIL + TRACKING (/account/orders/:id, 2026-10-26) ====
    ⚠️ APPENDED IDENTICALLY TO site.css AND site-bundle.css. The storefront
    loads ONLY site-bundle.css; site.css is the source file and is loaded by

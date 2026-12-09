@@ -349,8 +349,20 @@ const Customer = {
      "the tracking query is broken" must not look identical: the first
      correctly hides the Track button, the second would hide it on a
      shipment that IS moving, and the customer would never know. */
-  async getOrderTracking(orderId) {
-    if (!orderId) return null;
+  /**
+   * EVERY trackable shipment on the order, newest first, each carrying the
+   * products it is actually hauling.
+   *
+   * ⚠️ ADDED 2026-12-09, AND THIS IS THE POINT OF IT. An order can now ship
+   * on several BOLs — the in-stock items go now, the backordered ones weeks
+   * later. getOrderTracking() below took LIMIT 1, so a customer in that
+   * position saw ONE tracking number, picked by whatever the sort happened
+   * to return, with nothing on the page suggesting a second shipment
+   * existed. They would track a BOL, watch it deliver, and still be short
+   * half the order with no explanation. That is the failure this replaces.
+   */
+  async getOrderShipments(orderId) {
+    if (!orderId) return [];
     /* ⚠️ ACCEPTS EITHER NUMBER COLUMN. This required pro_number alone,
        and that was a live defect: the two booking paths in this codebase
        write different columns — shippingController writes pro_number,
@@ -359,7 +371,7 @@ const Customer = {
        NO Track button at all, on an order that was genuinely moving.
        Manual entry writes both; legacy rows have one or the other. */
     const [rows] = await bvoPool.query(`
-      SELECT s.carrier, s.service_level, s.pro_number, s.tracking_number,
+      SELECT s.id, s.carrier, s.service_level, s.pro_number, s.tracking_number,
              s.bol_number, s.status, s.product_type, s.tracking_url,
              s.entry_source, s.est_delivery, s.created_at
         FROM shipments s
@@ -367,9 +379,43 @@ const Customer = {
          AND s.status <> 'voided'
          AND (COALESCE(NULLIF(s.pro_number, ''), NULLIF(s.tracking_number, '')) IS NOT NULL)
        ORDER BY s.created_at DESC
-       LIMIT 1
     `, [orderId]);
-    return (rows && rows[0]) || null;
+    if (!rows || !rows.length) return [];
+
+    /* What is on each one. One query for all of them rather than one per
+       shipment — a four-BOL order would otherwise be four extra round
+       trips on a page a customer refreshes while waiting.
+
+       Shipments booked before 2026-12-09, and anything entered by hand,
+       have no shipment_items rows. Those come back with items: [] and the
+       template simply omits the product list rather than claiming the
+       shipment is empty. */
+    const ids = rows.map(r => r.id);
+    const [lines] = await bvoPool.query(`
+      SELECT si.shipment_id, si.qty, oi.name
+        FROM shipment_items si
+        JOIN order_items oi ON oi.id = si.order_item_id
+       WHERE si.shipment_id IN (?)
+       ORDER BY si.shipment_id, oi.id
+    `, [ids]);
+
+    const byShipment = new Map();
+    for (const l of (lines || [])) {
+      if (!byShipment.has(l.shipment_id)) byShipment.set(l.shipment_id, []);
+      byShipment.get(l.shipment_id).push({ name: l.name, qty: Number(l.qty) || 1 });
+    }
+    return rows.map(r => ({ ...r, items: byShipment.get(r.id) || [] }));
+  },
+
+  /* The singular, kept. Several callers and templates treat its return
+     value as "is there anything to track at all" — the Track button, the
+     tracking page's 404 guard — and that question still has a yes/no
+     answer. Defined in terms of the plural so there is ONE query, not two
+     that drift. Do not use it to decide what to DISPLAY: it is the newest
+     shipment, not the only one. */
+  async getOrderTracking(orderId) {
+    const all = await this.getOrderShipments(orderId);
+    return all[0] || null;
   },
 
   async getOrders(customerId, limit = 20) {

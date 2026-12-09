@@ -32,6 +32,43 @@
 
     <h1 class="account-title">Tracking</h1>
 
+    <%/* ⚠️ ONE BLOCK PER SHIPMENT, added 2026-12-09. This page rendered a
+         single `tracking` row because the model took LIMIT 1. An order can
+         now ship on several BOLs, and the old version showed one of them
+         with nothing to indicate the others — a customer could watch their
+         only visible tracking number deliver and still be missing half the
+         order. Falls back to [tracking] so nothing breaks if some other
+         caller renders this the old way. */%>
+    <% const _ships = (typeof shipments !== 'undefined' && shipments && shipments.length)
+         ? shipments
+         : ((typeof tracking !== 'undefined' && tracking) ? [tracking] : []); %>
+
+    <%/* Every number on the order, for the support mailto. trackNum is
+         declared inside the per-shipment loop and is NOT in scope down
+         there — an earlier draft used it anyway and would have thrown a
+         ReferenceError on the whole page. Listing them all is also just
+         more useful: support gets every BOL in the subject line. */%>
+    <% const _allNums = _ships.map(function(s){ return shipMode.trackingNumber(s); })
+                              .filter(Boolean).join(', '); %>
+
+    <% if (_ships.length > 1) { %>
+      <p class="od-track-split">
+        This order is travelling as <strong><%= _ships.length %> separate shipments</strong>.
+        Each has its own tracking and they may arrive on different days.
+      </p>
+    <% } %>
+
+    <% _ships.forEach(function(_sh, _i) { %>
+    <%
+      /* Alias so the body below reads exactly as it did when there was
+         only ever one. Everything from here to the end of the details
+         list is per-shipment. */
+      var tracking = _sh;
+    %>
+    <% if (_ships.length > 1) { %>
+      <h2 class="od-h2 ot-ship-head">Shipment <%= _i + 1 %> of <%= _ships.length %></h2>
+    <% } %>
+
     <%
       /* ⚠️ THE COPY IS KEYED ON product_type, NOT ON THE CARRIER NAME.
          This page shipped telling EVERY customer that the carrier would
@@ -127,6 +164,17 @@
       <% if (st.next) { %><p class="ot-next"><strong>What happens next: </strong><%= st.next %></p><% } %>
     </div>
 
+    <%/* What is on THIS shipment. Omitted, not faked, when we have no item
+         links — anything booked before 2026-12-09 or entered by hand. */%>
+    <% if (tracking.items && tracking.items.length) { %>
+    <h2 class="od-h2">In this shipment</h2>
+    <ul class="od-track-items">
+      <% tracking.items.forEach(function(it) { %>
+        <li><%= it.name %><% if (it.qty > 1) { %> <span class="od-track-qty">× <%= it.qty %></span><% } %></li>
+      <% }); %>
+    </ul>
+    <% } %>
+
     <h2 class="od-h2">Shipment details</h2>
     <dl class="od-totals ot-meta">
       <% if (tracking.carrier) { %>
@@ -158,6 +206,12 @@
       <% } %>
       <div><dt>Shipped</dt><dd><%= new Date(tracking.created_at).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}) %></dd></div>
     </dl>
+    <% }); %>
+
+    <%/* ⚠️ ORDER-LEVEL FROM HERE DOWN. The address and the contact button
+         belong to the order, not to any one shipment, so they sit OUTSIDE
+         the loop — repeating them per shipment would imply the parcels go
+         to different places. */%>
 
     <% if (order.ship_name) { %>
     <h2 class="od-h2">Delivering to</h2>
@@ -179,7 +233,7 @@
     <div class="od-contact">
       <p class="od-contact-text">Need help with this delivery?</p>
       <a class="btn btn-sage"
-         href="mailto:support@bathroomvanitiesoutlet.com?subject=<%= encodeURIComponent('Delivery question — order ' + order.order_number + ' (tracking ' + trackNum + ')') %>">
+         href="mailto:support@bathroomvanitiesoutlet.com?subject=<%= encodeURIComponent('Delivery question — order ' + order.order_number + ' (tracking ' + _allNums + ')') %>">
         Contact Us
       </a>
     </div>

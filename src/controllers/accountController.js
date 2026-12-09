@@ -763,16 +763,21 @@ exports.orderDetail = async (req, res, next) => {
        page a bad URL gets. Deliberate: see the header. */
     if (!order) return next();
 
-    const [items, tracking] = await Promise.all([
+    const [items, shipments] = await Promise.all([
       Customer.getOrderItems(order.id),
-      Customer.getOrderTracking(order.id),
+      /* Plural. An order can ship on several BOLs — see getOrderShipments. */
+      Customer.getOrderShipments(order.id),
     ]);
 
     res.render('pages/account/order-detail', {
       pageTitle: `Order ${order.order_number} | BathroomVanitiesOutlet.com`,
       metaDesc:  '',
       noindex:   true,
-      order, items, tracking, shipMode,
+      order, items, shipments,
+      /* Kept so the "is there anything to track" test reads the same as it
+         always did. The template must render `shipments`, not this. */
+      tracking: shipments[0] || null,
+      shipMode,
     });
   } catch (err) { next(err); }
 };
@@ -802,18 +807,22 @@ exports.orderTracking = async (req, res, next) => {
     const order = await Customer.getOrder(req.session.customerId, orderId);
     if (!order) return next();
 
-    const tracking = await Customer.getOrderTracking(order.id);
+    const shipments = await Customer.getOrderShipments(order.id);
     /* No tracking yet is a 404, not an empty page. The only way to reach
        this URL is the button, which only renders when tracking exists —
        so arriving here without it means a stale tab or a typed URL, and
        an empty "tracking" page would read as a system failure. */
-    if (!tracking) return next();
+    if (!shipments.length) return next();
 
     res.render('pages/account/order-tracking', {
       pageTitle: `Tracking ${order.order_number} | BathroomVanitiesOutlet.com`,
       metaDesc:  '',
       noindex:   true,
-      order, tracking, shipMode,
+      order, shipments,
+      /* Legacy singular — the newest shipment. Present so nothing that
+         still reads `tracking` breaks; the page renders `shipments`. */
+      tracking: shipments[0],
+      shipMode,
     });
   } catch (err) { next(err); }
 };

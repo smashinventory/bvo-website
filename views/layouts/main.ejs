@@ -382,7 +382,11 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
       The source rules live in site.css / site2.css and are hand-minified
       into this bundle, per the instruction above — those files reach no
       browser on their own. %>
-  <link rel="stylesheet" href="/css/site-bundle.css?v=50">
+  <%# v=51 (2026-12-09): the bundle gained the multi-shipment tracking
+      rules. Without the bump a returning customer keeps the cached v=50
+      and the new panels render unstyled — which looks like a broken page,
+      not a missing stylesheet. %>
+  <link rel="stylesheet" href="/css/site-bundle.css?v=51">
   <%# ── SECTION VISIBILITY, FROM THE OWNER'S BREAKPOINTS ─────────────
       "Visible on" offered All / Desktop / Mobile and was implemented as
       two rules hardcoded at 861px. There was no Tablet option because

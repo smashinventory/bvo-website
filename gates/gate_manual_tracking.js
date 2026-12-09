@@ -214,7 +214,22 @@ console.log('\n--- the WWEX poll skips hand-entered shipments ---');
 console.log('\n--- the customer tracking query is not pro_number-only ---');
 {
   const model = strip(read('src/models/Customer.js'));
-  const q = model.slice(model.indexOf('async getOrderTracking'));
+  /* ⚠️ REPOINTED 2026-12-09, getOrderTracking -> getOrderShipments.
+     The query moved when an order gained the ability to ship on several
+     BOLs: getOrderShipments now holds the SQL and returns all of them,
+     and getOrderTracking is a thin wrapper that returns the newest. This
+     gate guards the WHERE clause, so it has to read the method that HAS
+     a WHERE clause. Left pointing at the wrapper it would have gone red
+     on a correct refactor — which is noise — and, worse, a later
+     "fix" that made it pass again by grepping the whole file would
+     have silently stopped guarding anything. */
+  const anchor = 'async getOrderShipments';
+  if (model.indexOf(anchor) < 0) {
+    check(false, 'Customer.getOrderShipments exists',
+          'the tracking query was renamed or removed; this gate guards ' +
+          'its WHERE clause and cannot find it');
+  }
+  const q = model.slice(model.indexOf(anchor));
   /* ⚠️ ASSERTED ON THE *WHERE CLAUSE*, NOT ON THE METHOD BODY.
      The first version of this check grepped the whole method for
      'tracking_number' and MISSED its own mutation: reverting the WHERE
