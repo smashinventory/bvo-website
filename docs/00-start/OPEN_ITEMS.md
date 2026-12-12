@@ -1673,3 +1673,35 @@ layer. The only known copy is a backup dump. Confirmed again on 2026-10-20 —
 This is a bigger standing risk than anything in this section and is already
 documented; repeated here only so it is not lost among the low-priority items.
 
+---
+
+## 27. xlsx 0.18.5 — HIGH with no npm fix. Open, low priority, do not re-escalate
+
+Checked 2026-12-12. Prototype pollution (GHSA-4r6h-8v6p-xvw6) and ReDoS
+(GHSA-5pgg-2g8v-p4x9). SheetJS stopped publishing to npm after 0.18.5, so the
+only fix is their own CDN tarball — a non-npm dependency source that Hostinger's
+`npm install` would have to reach.
+
+Two paths reach `XLSX.read`, both low risk:
+
+1. **Nightly, the normal one.** JMV writes to `public_html/JM_Feed` over FTP;
+   `syncJMFeed.js` imports it 30 minutes later via cron. Vendor channel.
+2. **Manual admin upload, used only as a backup when the FTP fails.**
+   `POST /admin/products/import-jm` — behind `requireAdmin` (admin.js:37),
+   CSRF-required, `.xlsx|.xlsm` filter, 50 MB cap, and `cellFormula: false`
+   already set.
+
+Neither is attacker-controlled in normal operation. Exploiting either needs
+JMV's FTP compromised, or the owner uploading a file they believed was the
+feed. Accepted for now.
+
+⚠️ The scanner reports this every run. That is expected. Revisit only if an
+untrusted upload path appears, or if SheetJS returns to npm — not because the
+advisory appeared again.
+
+Also noted and dismissed the same day: `JM_Feed` sits inside `public_html` so
+the JM FTP account can write there (server.js:153). A GET of `/JM_Feed/` — a
+directory that does exist on disk — returns the Express 404, meaning Passenger
+owns the path and LiteSpeed is not serving that tree statically. Not an
+exposure. Recorded so it is not re-investigated.
+

@@ -256,3 +256,44 @@ it steps. Fixed, replay-verified (400 → 4 flagged days), and pinned by
 
 ---
 
+### 26. ⚠️ Do not force `glob` off 7.x — dev-only, and the advised upgrade breaks jest
+
+Decided 2026-12-12. The dependency scanner flags **glob 7.2.3** (CVE-2026-144291,
+moderate: an absolute `ignore` pattern is silently bypassed when `root`/`cwd`
+contains braces) and advises "upgrade to 14.0.6".
+
+**Do not.** Checked with `npm ls glob --all`:
+
+```
+bvo-website -> jest@29.7.0 -> @jest/core -> @jest/reporters -> glob@7.2.3
+```
+
+It arrives **only** through `jest`, which is a `devDependency`. Nothing under
+`src/` requires `glob`, `jest`, or anything that loads them — verified by
+grep, not assumed. The advisory's own precondition (a `root`/`cwd` containing
+braces, with an absolute `ignore` pattern) is reachable only from jest's own
+file discovery.
+
+Why the suggested upgrade is wrong for this repo:
+
+- It is **seven major versions**. glob removed the v7 callback API at v8 and
+  restructured again after; jest 29 depends on `glob@^7` and will not run
+  against 14.
+- The gain is zero: it cannot be reached in production. The cost is a broken
+  test runner.
+
+⚠️ **The scanner will keep reporting this every time it runs.** That is
+expected and is not new information. This note exists so the next person
+(or the next session) does not spend an afternoon rediscovering it, or
+worse, "fixes" it with an override and breaks `npm test`.
+
+The same reasoning covers **js-yaml** arriving via jest: there the patch was
+a free one-line override bump (`^4.3.2` → `^4.3.3`), so it was taken, but it
+was never a production exposure either. Do not jump js-yaml to 5.x — only
+jest consumes it.
+
+Revisit only if: jest is removed (the 122 gates are the real test suite), or
+something in `src/` starts requiring `glob` directly.
+
+---
+
