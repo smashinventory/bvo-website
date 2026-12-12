@@ -100,10 +100,24 @@ const after = { session: {} };
 for (const [k, v] of Object.entries(carried)) if (v !== undefined) after.session[k] = v;
 ok('a carried claim survives session.regenerate()', claim.hasPending(after));
 ok('an uncarried claim is lost', !claim.hasPending({ session: {} }));
-ok('establishSession DOES carry it',
-   /\[offerClaim\.PENDING_KEY\]:\s*req\.session\[offerClaim\.PENDING_KEY\]/
-     .test(R('src/controllers/accountController.js')),
-   'without this line every claim is silently lost at the moment of grant');
+/* ⚠️ REPOINTED 2026-12-09, same cause as gate_pending_bundle. This matched
+   an inline `[offerClaim.PENDING_KEY]: req.session[...]` in
+   accountController. The carry list was consolidated into
+   src/utils/sessionIdentities.js as ANON_KEYS — one list, two sign-in
+   paths — and this grep stopped matching. The gate went red and stayed
+   red in the "expected" list, guarding nothing, while the behaviour it
+   protects was correct throughout.
+
+   Asserted against the LIST now, by executing both modules, so the claim
+   key is checked by identity rather than by how a line happens to be
+   written. */
+{
+  const sessionIdentities = require(path.join(__dirname, '..', 'src/utils/sessionIdentities.js'));
+  ok('establishSession DOES carry it',
+     (sessionIdentities.ANON_KEYS || []).includes(claim.PENDING_KEY),
+     'the offer claim is not on the shared carry list — every claim is ' +
+     'silently lost at the moment of grant');
+}
 
 /* The grant itself must never demote a trade account or re-stamp enrolment. */
 const claimSrc = R('src/services/offerClaim.js');
@@ -191,9 +205,41 @@ ok('uploads are filtered by BOTH extension and mimetype',
 ok('the admin doc route confines paths to the docs directory',
    /resolved\.startsWith\(path\.resolve\(docsDir\(\)\)\)/.test(tc),
    'a hand-edited row must not turn this into an arbitrary file reader');
-ok('documents are sent as attachments with nosniff',
-   /Content-Disposition.*attachment/.test(tc) && /nosniff/.test(tc),
-   'an HTML or SVG upload would otherwise execute in the admin session');
+/* ⚠️ REWRITTEN 2026-12-09. This was:
+       /Content-Disposition.*attachment/.test(tc) && /nosniff/.test(tc)
+   It went red for two separate reasons, neither of them a weakening:
+     1. setHeader('Content-Disposition',\n  'attachment; ...') wraps, and
+        `.` does not cross a newline. A reformat broke the gate.
+     2. The route deliberately gained an INLINE path, because downloading
+        every business card to review it is not a workflow.
+   So the old assertion was both fragile and now too narrow. The property
+   that actually matters is unchanged: a file NAMED .png that CONTAINS
+   HTML must never execute in the admin session. Assert the defences that
+   buy that, on both paths, instead of one header's spelling. */
+{
+  const docRoute = (tc.match(/const ext = path\.extname\(resolved\)[\s\S]*?res\.sendFile\(resolved\);\s*\n\s*\}\s*catch/) || [''])[0];
+  ok('the doc route was found (the checks below are not vacuous)',
+     docRoute.length > 200,
+     'adminDoc was restructured — re-anchor these four checks by hand');
+  ok('every send of a document carries nosniff',
+     (docRoute.match(/X-Content-Type-Options['"]\s*,\s*['"]nosniff/g) || []).length >= 2,
+     'nosniff on only one branch leaves the other able to sniff HTML out ' +
+     'of a file we told the browser was an image');
+  ok('the inline content-type comes from the extension, never file.mimetype',
+     /INLINE_TYPES\[ext\]/.test(docRoute) && !/mimetype/.test(docRoute),
+     'file.mimetype is client-supplied; trusting it hands the attacker ' +
+     'the content-type and nosniff then defends nothing');
+  ok('anything not on the inline allow-list is forced to download',
+     /wantsDownload\s*=[^;]*!inlineType/.test(docRoute),
+     'an unlisted extension must fall to attachment, not render');
+  ok('the inline branch is sandboxed with scripts disabled',
+     /Content-Security-Policy['"]\s*,\s*["'][^"']*sandbox[^"']*default-src\s+'none'/.test(docRoute),
+     'the sandbox is the backstop for a content-type mistake');
+  ok('documents are never cached by a proxy or to disk',
+     (docRoute.match(/Cache-Control['"]\s*,\s*['"]private, no-store/g) || []).length >= 2,
+     "Express defaults to 'public, max-age=0'; these are resale " +
+     'certificates and business cards');
+}
 ok('a failed application deletes its uploads',
    /function discard\(files\)/.test(tc) && /fs\.unlink/.test(tc),
    'orphan documents have no row and no retention clock');
@@ -214,8 +260,37 @@ ok('submit writes trade_applied_at, never tier',
    /trade_applied_at\s*=\s*COALESCE/.test(tc) &&
    !/UPDATE customers SET tier[\s\S]{0,200}exports\.adminDecide/.test(tc.slice(0, tc.indexOf('exports.adminDecide'))),
    'a photo must not buy 15%');
-ok('only adminDecide sets platinum_trade',
-   tc.indexOf('tiers.STORED.PLATINUM_TRADE') > tc.indexOf('exports.adminDecide'));
+/* ⚠️ REWRITTEN 2026-12-09. This was:
+       tc.indexOf('tiers.STORED.PLATINUM_TRADE') > tc.indexOf('exports.adminDecide')
+   — i.e. "the FIRST mention of the tier appears after adminDecide starts".
+   That held until an admin revoke/purge handler was added ABOVE
+   adminDecide which also names PLATINUM_TRADE, purely to DEMOTE:
+       SET tier = CASE WHEN tier = ? THEN ? END   -- [PLATINUM_TRADE, NONE]
+   Mentioning the tier is not granting it. The gate went red on correct
+   code and stayed red, which is worse than useless: a real escalation
+   added later would have looked identical.
+
+   The rule is about GRANTS. A statement that sets tier TO platinum_trade
+   must live inside adminDecide; a statement that demotes FROM it may live
+   anywhere. Those are told apart by whether NONE appears in the same
+   parameter list. */
+{
+  const GRANT_IDX = tc.indexOf('exports.adminDecide');
+  const grants = [];
+  const re = /\[\s*tiers\.STORED\.PLATINUM_TRADE\s*,([^\]]*)\]/g;
+  let m;
+  while ((m = re.exec(tc)) !== null) {
+    const isDemote = /tiers\.STORED\.NONE/.test(m[1]);
+    if (!isDemote) grants.push(m.index);
+  }
+  ok('at least one grant site exists (the check is not vacuous)',
+     grants.length > 0,
+     'no statement grants platinum_trade at all — did adminDecide lose it?');
+  ok('only adminDecide GRANTS platinum_trade',
+     GRANT_IDX > -1 && grants.every(i => i > GRANT_IDX),
+     'a grant of platinum_trade sits outside adminDecide — an approval ' +
+     'path that is not an admin decision is a 15% discount anyone can take');
+}
 ok('the admin CANNOT grant elite_trade',
    !/STORED\.ELITE_TRADE|'elite_trade'/.test(tc),
    'elite is earned by spend and computed at price time');

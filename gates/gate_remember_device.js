@@ -245,10 +245,19 @@ const device = require(path.join(ROOT, 'src/services/deviceService'));
      reads "-1 < 180", which is true, so the check PASSED on a mutant that
      deleted the revoke entirely. A check that passes when its subject is
      absent is the same disease as a helper with no caller. */
-  ok('it does so BEFORE destroying the session',
-    logoutBody.indexOf('revokeThis') !== -1 &&
-    logoutBody.indexOf('session.destroy') !== -1 &&
-    logoutBody.indexOf('revokeThis') < logoutBody.indexOf('session.destroy'),
+  /* ⚠️ REPOINTED 2026-12-09. Was looking for 'session.destroy' literally.
+     logout no longer destroys the session itself — OPEN_ITEMS #377 moved
+     that behind sessionIdentities.signOutIdentity, which destroys only
+     when no second identity is present. The ORDERING invariant is
+     unchanged and still the thing that matters: revokeThis reads the
+     device cookie off the session, so it must run while the session is
+     still there. Match whichever call ends the session. */
+  const iRevoke  = logoutBody.indexOf('revokeThis');
+  const mSignOut = logoutBody.match(/signOutIdentity\(|session\.destroy\(/);
+  ok('logout actually ends the session', mSignOut !== null,
+    'neither signOutIdentity nor destroy is called — logout does nothing');
+  ok('it does so BEFORE ending the session',
+    iRevoke !== -1 && mSignOut !== null && iRevoke < mSignOut.index,
     'the session must not be gone before we can read its cookie');
   ok('logout does NOT revokeAll',
     !/revokeAll/.test(logoutBody),
@@ -262,10 +271,16 @@ const device = require(path.join(ROOT, 'src/services/deviceService'));
     'sendCode says "already signed in, go here" and the page shows a code box anyway');
 
   Module._load = origLoad;
-  statics();
+  await statics();
 })();
 
-function statics() {
+/* ⚠️ ASYNC, AND THE CALLER MUST AWAIT IT. statics() ends in process.exit,
+   so an assertion that resolves on a later tick never runs at all — the
+   process is already gone. The session-carry checks below genuinely need
+   to await regenerateKeeping (it wraps a callback API in a Promise), so
+   this function and its one call site are async. If you add a check here
+   that awaits anything, it must be awaited, not .then()'d. */
+async function statics() {
   console.log('--- the skip-the-code path ---');
   const ac = fs.readFileSync(path.join(ROOT, 'src/controllers/accountController.js'), 'utf8');
   const code = ac.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
@@ -298,18 +313,98 @@ function statics() {
      'an error must never become a free sign-in');
 
   console.log('--- one session helper, not two regenerate() calls ---');
-  /* The cart bug: regenerate() destroys the session and the cart lives
-     there. A second sign-in path duplicating that logic would have
-     reintroduced it. */
-  ok('exactly ONE session.regenerate() call site',
-     (code.match(/session\.regenerate\(/g) || []).length === 1,
+  /* ⚠️ REPOINTED 2026-12-09, and the old version is worth recording
+     because of HOW it failed. It read accountController for
+       - exactly one `session.regenerate(`
+       - a `const carried = { ... }` object literal
+     OPEN_ITEMS #377 moved both into src/utils/sessionIdentities.js, so in
+     accountController the count became 0 and the literal vanished. Two of
+     the three went red. The third — "customerId is NOT carried" — went
+     GREEN, because `carried` fell back to '' and `!/customerId/.test('')`
+     is true. A vacuous pass on the FIXATION guard, sitting quietly in a
+     gate whose other lines were red and therefore being ignored. That is
+     the whole argument for Rule 14: parse the source and you are one
+     refactor away from asserting nothing at all.
+
+     So these now EXECUTE the real helper against a stub session. */
+  const SI = require(path.join(ROOT, 'src/utils/sessionIdentities.js'));
+
+  /* Every .js under a directory. The regenerate count has to be taken
+     across the WHOLE of src/, not one controller — the entire point of
+     the refactor was that the call moved to a third file, and a count
+     scoped to one file is what silently stopped measuring anything. */
+  function walkJs(dir) {
+    const out = [];
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== 'node_modules') out.push(...walkJs(p)); }
+      else if (e.name.endsWith('.js')) out.push(p);
+    }
+    return out;
+  }
+
+  ok('ONE session.regenerate() call site, and it is in sessionIdentities',
+     (() => {
+       const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '')
+                           .replace(/^\s*\/\/.*$/gm, '');
+       const hits = [];
+       for (const f of walkJs(path.join(ROOT, 'src'))) {
+         const n = (strip(fs.readFileSync(f, 'utf8'))
+                     .match(/session\.regenerate\(/g) || []).length;
+         if (n) hits.push(path.relative(ROOT, f) + ' x' + n);
+       }
+       if (hits.length !== 1) { console.log('       sites:', hits); return false; }
+       return hits[0].startsWith('src/utils/sessionIdentities.js') &&
+              hits[0].endsWith('x1');
+     })(),
      'a second call site will drift and lose the cart again');
   ok('establishSession exists', /async function establishSession/.test(code), 'missing');
   ok('both paths use it', (code.match(/await establishSession\(/g) || []).length === 2,
      'one path still regenerates inline');
-  const carried = (ac.match(/const carried\s*=\s*\{([\s\S]*?)\n  \};/) || [])[1] || '';
-  ok('the cart is carried across', /cart/.test(carried), 'sign-in would empty the cart');
-  ok('customerId is NOT carried', !/customerId/.test(carried), 'fixation guard defeated');
+
+  /* EXECUTE regenerateKeeping. A stub session whose regenerate() clears
+     every own property is exactly what express-session does, so whatever
+     is still standing afterwards is what genuinely survives a sign-in. */
+  const stubSession = () => {
+    const s = {
+      id: 'old-id',
+      cart: [{ product_id: 7, qty: 2 }],
+      customerId: 41,
+      regenerate(cb) {
+        for (const k of Object.keys(this)) {
+          if (typeof this[k] !== 'function') delete this[k];
+        }
+        this.id = 'new-id';
+        cb(null);
+      },
+    };
+    return s;
+  };
+
+  const after = stubSession();
+  let ran = false;
+  try {
+    await SI.regenerateKeeping(after, SI.ANON_KEYS);
+    ran = true;
+  } catch (err) {
+    ok('regenerateKeeping runs', false, String(err && err.message));
+  }
+  if (ran) {
+    ok('the session id REALLY changes (fixation defence intact)',
+       after.id === 'new-id',
+       'regenerateKeeping returned without rotating the id');
+    ok('the cart survives a sign-in',
+       Array.isArray(after.cart) && after.cart.length === 1 &&
+       after.cart[0].product_id === 7,
+       'sign-in would empty the cart');
+    ok('customerId does NOT survive on the anonymous carry list',
+       after.customerId === undefined,
+       'fixation guard defeated — the pre-login session could name the user');
+    ok('no authority flag is on the anonymous carry list',
+       !SI.ANON_KEYS.some(k => SI.ADMIN_KEYS.includes(k)),
+       'carrying isAdmin across a sign-in hands admin to the next person ' +
+       'on a shared machine — see sessionIdentities.js');
+  }
 
   console.log('--- remember-me is OPT-IN ---');
   ok('verify honours remember_device', /req\.body\.remember_device/.test(code), 'ignored');

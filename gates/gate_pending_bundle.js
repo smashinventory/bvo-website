@@ -122,12 +122,32 @@ ok('clearPending removes it', pb.hasPending(req) === false);
 
   /* THE CARRY LIST. Asserted against the EXPORTED key, not a literal
      string, so renaming PENDING_KEY in the service cannot leave this
-     silently checking a name nothing uses any more. */
-  const carried = acct.match(/const carried = \{[\s\S]*?\};/);
-  ok('establishSession has a carry list', !!carried, 'not found');
+     silently checking a name nothing uses any more.
+
+     ⚠️ REPOINTED 2026-12-09. This grepped accountController for an inline
+     `const carried = { ... }`. The list was since consolidated into
+     src/utils/sessionIdentities.js as ANON_KEYS — one list, two callers
+     (customer and admin sign-in), because the same trap was open twice.
+     The grep stopped matching and this gate went red, then sat in every
+     push script's "expected red" list guarding nothing. The behaviour it
+     protects was correct the whole time.
+
+     Now asserted where the list actually is. Executing the module rather
+     than grepping it means a rename of ANON_KEYS fails loudly here
+     instead of silently passing. */
+  const sessionIdentities = require(path.join(ROOT, 'src/utils/sessionIdentities.js'));
+  const pendingBundleSvc  = require(path.join(ROOT, 'src/services/pendingBundle.js'));
+
+  ok('the shared carry list exists and is non-empty',
+     Array.isArray(sessionIdentities.ANON_KEYS) && sessionIdentities.ANON_KEYS.length > 0,
+     'sessionIdentities.ANON_KEYS is missing — the carry list moved again');
   ok('⚠️ the pending bundle is CARRIED THROUGH regenerate()',
-     !!carried && carried[0].includes('pendingBundle.PENDING_KEY'),
+     (sessionIdentities.ANON_KEYS || []).includes(pendingBundleSvc.PENDING_KEY),
      'regenerate() will destroy the bundle at the moment it would be saved');
+  ok('establishSession uses the shared list rather than a private one',
+     /regenerateKeeping\s*\([^)]*ANON_KEYS/.test(acct),
+     'accountController has gone back to a hand-written carry list — the ' +
+     'trap this consolidation closed is open again');
 
   /* Redemption must happen AFTER establishSession in both paths — before
      it, the key is about to be wiped. Index comparison with -1 guards,

@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+'use strict';
+/* ───────────────────────────────────────────────────────────────────────────
+ * gate_positioning_claims.js — every published claim needs a receipt.
+ *
+ *   node gates/gate_positioning_claims.js
+ *
+ * This gate EXECUTES src/config/claims.js and runs its predicates. It does not
+ * grep the register for the word "substantiated" and call that a pass — a gate
+ * that only reads text can be satisfied by a comment.
+ *
+ * It fails when:
+ *   - any claim is 'unsubstantiated' or 'contradicted'
+ *   - a 'substantiated' claim has no receipt
+ *   - a guarded phrase appears in shipped source with no registered claim
+ *   - the register's own shape has rotted (missing fields, unknown status)
+ *
+ * It does NOT fail on 'owner_stated'. Those are reported, because a business
+ * genuinely can stand behind its own word — but they are counted so the number
+ * cannot quietly grow.
+ * ─────────────────────────────────────────────────────────────────────────── */
+
+const fs   = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const reg  = require(path.join(ROOT, 'src/config/claims'));
+
+let fail = 0, pass = 0;
+const red = s => `\x1b[31m${s}\x1b[0m`, grn = s => `\x1b[32m${s}\x1b[0m`,
+      yel = s => `\x1b[33m${s}\x1b[0m`;
+
+function ok(cond, label) {
+  if (cond) { pass++; }
+  else { fail++; console.log(red('FAIL') + '  ' + label); }
+}
+
+const VALID_STATUS = new Set(['substantiated', 'owner_stated', 'unsubstantiated', 'contradicted']);
+
+// ── 1. the register is shaped like a register ───────────────────────────────
+ok(Array.isArray(reg.CLAIMS) && reg.CLAIMS.length > 0, 'CLAIMS is a non-empty array');
+ok(Array.isArray(reg.GUARDED_PHRASES) && reg.GUARDED_PHRASES.length > 0,
+   'GUARDED_PHRASES is a non-empty array');
+
+const seen = new Set();
+for (const c of reg.CLAIMS) {
+  const id = c && c.id ? c.id : '(no id)';
+  ok(typeof c.id === 'string' && c.id.length > 0,        `${id}: has an id`);
+  ok(!seen.has(c.id),                                     `${id}: id is unique`);
+  seen.add(c.id);
+  ok(typeof c.text === 'string' && c.text.length > 10,    `${id}: has claim text`);
+  ok(Array.isArray(c.surfaces) && c.surfaces.length > 0,  `${id}: names where it is published`);
+  ok(VALID_STATUS.has(c.status),                          `${id}: status is a known value`);
+  if (c.status === 'substantiated') {
+    ok(typeof c.receipt === 'string' && c.receipt.length > 20,
+       `${id}: substantiated, so it must carry a receipt`);
+  }
+  if (c.status === 'owner_stated') {
+    ok(typeof c.note === 'string' && c.note.length > 20,
+       `${id}: owner-stated, so it must say what is missing`);
+  }
+}
+
+// ── 2. the predicates actually work (executed, not assumed) ─────────────────
+ok(typeof reg.byId === 'function' && reg.byId(reg.CLAIMS[0].id) === reg.CLAIMS[0],
+   'byId() resolves a real claim');
+ok(reg.byId('__no_such_claim__') === null, 'byId() returns null for an unknown id');
+
+const blocking = reg.blocking();
+ok(Array.isArray(blocking), 'blocking() returns an array');
+ok(blocking.every(c => c.status === 'unsubstantiated' || c.status === 'contradicted'),
+   'blocking() returns only unsubstantiated/contradicted claims');
+ok(reg.unreceipted().every(c => c.status === 'owner_stated'),
+   'unreceipted() returns only owner-stated claims');
+
+// the predicate must be live, not a hardcoded list
+const probe = { id: '__probe__', text: 'probe claim text here', surfaces: ['x'],
+                status: 'unsubstantiated' };
+reg.CLAIMS.push(probe);
+ok(reg.blocking().some(c => c.id === '__probe__'),
+   'blocking() recomputes — a newly added bad claim is caught');
+reg.CLAIMS.pop();
+ok(!reg.blocking().some(c => c.id === '__probe__'), 'probe removed cleanly');
+
+// ── 3. guarded phrases in shipped source must be registered ─────────────────
+const SOURCES = [
+  'src/services/themeSettings.js',
+  ...walk(path.join(ROOT, 'views')).filter(f => f.endsWith('.ejs')
+      && !f.includes(`${path.sep}admin${path.sep}`)),
+];
+
+function walk(dir) {
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...walk(p));
+    else out.push(p);
+  }
+  return out;
+}
+
+// strip comments first: an explanatory comment that names a phrase is not a
+// published claim, and tripping on one trains people to ignore this gate.
+function stripComments(src) {
+  return src
+    .replace(/<%#[\s\S]*?%>/g, ' ')        // ejs comment
+    .replace(/<!--[\s\S]*?-->/g, ' ')      // html comment
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')     // block comment
+    .replace(/^\s*\/\/.*$/gm, ' ');        // line comment
+}
+
+// Coverage means "this phrase is in the register at all", whatever its status.
+// Filtering by status here would double-report a registered-but-unsubstantiated
+// claim as BOTH unregistered and blocking, which sends the reader hunting for a
+// missing entry that is right there. blocking() owns the status verdict.
+const registeredPhrases = reg.CLAIMS.map(c => c.text.toLowerCase());
+
+for (const rel of SOURCES) {
+  const abs = path.isAbsolute(rel) ? rel : path.join(ROOT, rel);
+  if (!fs.existsSync(abs)) continue;
+  const body = stripComments(fs.readFileSync(abs, 'utf8')).toLowerCase();
+  for (const phrase of reg.GUARDED_PHRASES) {
+    if (!body.includes(phrase)) continue;
+    const covered = registeredPhrases.some(t => t.includes(phrase));
+    ok(covered,
+       `guarded phrase "${phrase}" appears in ${path.relative(ROOT, abs)} `
+       + 'with no registered claim covering it');
+  }
+}
+
+// a phrase that is NOT in any source must not be reported — guards against a
+// gate that cries wolf on every phrase in the list.
+ok(!reg.GUARDED_PHRASES.includes('__never_appears__'),
+   'guard list has no placeholder entries');
+
+// ── 4. the actual verdict ───────────────────────────────────────────────────
+console.log('');
+for (const c of reg.unreceipted()) {
+  console.log(yel('OWNER-STATED') + `  ${c.id} — no document behind this yet`);
+}
+for (const c of blocking) {
+  fail++;
+  console.log(red('BLOCKING') + `  ${c.id} [${c.status}] — ${c.note || c.text}`);
+}
+
+console.log('');
+console.log(`${pass} checks passed, ${fail} failed, `
+          + `${reg.unreceipted().length} claims on the owner's word alone.`);
+
+if (fail) {
+  console.log(red('\nRED.') + ' A claim is published that the business cannot back up.');
+  process.exit(1);
+}
+console.log(grn('GREEN.') + ' Every published claim has a receipt or an owner behind it.');

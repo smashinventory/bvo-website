@@ -293,21 +293,44 @@ section('8. Discount threshold');
    of ZERO, which would dump every discounted product onto the page. The
    emptiness test must come BEFORE Number(). Same family as the
    Number(null) === 0 defect in src/config/inventoryRisk.js. */
-ok("'' / null / undefined are tested BEFORE Number()",
-   /_dealsRaw === ''[\s\S]{0,120}\?\s*NaN/.test(ctrlSrc),
-   "a cleared Theme Editor box becomes Number('') === 0 and admits everything");
-ok('the threshold is range-guarded and falls back to a shipped default',
-   /Number\.isFinite\(dealsPct\)[\s\S]{0,120}0\.375/.test(ctrlSrc));
-ok('the threshold default agrees with themeSettings',
-   /deals_min_discount_pct:\s*37\.5/.test(settingsSrc) && /0\.375/.test(ctrlSrc),
-   'the controller fallback and the stored default have drifted apart');
+/* ⚠️ REPOINTED 2026-12-09, and this one had gone wrong in BOTH directions.
+   Task #365 extracted the threshold and the predicate into
+   src/config/saleRule.js so the Deals page and the sitemap could not drift
+   apart. Afterwards:
 
-/* Executed, not just matched: the real expression, over the real cases. */
-const frac = raw => {
-  const pct = (raw === '' || raw === null || raw === undefined) ? NaN : Number(raw);
-  return (Number.isFinite(pct) && pct >= 0 && pct <= 100) ? pct / 100 : 0.375;
-};
-ok("'' falls back to the default (NOT 0)", frac('') === 0.375);
+     - The three text-matching checks below looked for `_dealsRaw` and
+       `Number.isFinite(dealsPct)` in collectionsController and went RED,
+       because the logic had moved.
+
+     - The seven "executed, not just matched" checks kept PASSING — but
+       they were executing a COPY of frac() written out in this gate. A
+       local re-implementation cannot fail when the real one breaks. It is
+       Rule 18's trap in the form the header of saleRule.js names: not a
+       second caller, a test that re-implements its subject. Seven green
+       lines asserting the gate agrees with itself.
+
+   saleRule.js says in its own doc comment that fracFromSetting is "PURE,
+   and exported so a gate can execute the rule rather than match its
+   text." So import it. */
+const saleRule = require('../src/config/saleRule');
+const frac = saleRule.fracFromSetting;
+
+ok('the threshold rule is importable, not copied into the page',
+   typeof frac === 'function' && typeof saleRule.SALE_WHERE === 'string',
+   'saleRule.js is the single definition both the Deals page and the ' +
+   'sitemap must use');
+ok('the page imports it rather than carrying its own copy',
+   /require\(.*config\/saleRule.*\)/.test(ctrlSrc),
+   'collectionsController has stopped using the shared rule');
+ok('the shipped default agrees with themeSettings',
+   /deals_min_discount_pct:\s*37\.5/.test(settingsSrc) &&
+   saleRule.DEFAULT_DEALS_FRAC === 0.375,
+   `themeSettings says 37.5%, saleRule says ` +
+   `${saleRule.DEFAULT_DEALS_FRAC * 100}% — they have drifted apart`);
+
+/* Executed against the REAL function now. */
+ok("'' falls back to the default (NOT 0)", frac('') === 0.375,
+   "a cleared Theme Editor box becomes Number('') === 0 and admits everything");
 ok('null falls back to the default',       frac(null) === 0.375);
 ok('undefined falls back to the default',  frac(undefined) === 0.375);
 ok('"abc" falls back to the default',      frac('abc') === 0.375);
@@ -319,13 +342,55 @@ ok('40 means 40%',                         frac(40) === 0.4);
 /* ═══ 9. is_deal — the hand-pick, end to end ═════════════════════════════ */
 section('9. is_deal');
 
-ok('the sale query admits hand-picks regardless of discount',
-   /p\.is_deal = 1\s*\n?\s*OR/.test(ctrlSrc),
+/* ⚠️ REPOINTED 2026-12-09 — the WHERE clause lives in saleRule.SALE_WHERE,
+   not in the controller. Assert the predicate itself, and that it takes
+   exactly one placeholder: saleRule's header warns that both callers
+   interpolate this constant into a query string, so a second ? would
+   silently shift every bound parameter after it. */
+const W = saleRule.SALE_WHERE;
+ok('the sale rule admits hand-picks regardless of discount',
+   /p\.is_deal = 1\s*\n?\s*OR/.test(W),
    'with the threshold above the catalogue ceiling, the flag is the only way to seed the page');
 ok('compare_price > 0 is required, not merely NOT NULL',
-   /p\.compare_price > 0/.test(ctrlSrc),
+   /p\.compare_price > 0/.test(W),
    'a zero MSRP divides by zero; MariaDB returns NULL and the row vanishes with no explanation');
-ok('hand-picks sort first',  /ORDER BY p\.is_deal DESC/.test(ctrlSrc));
+ok('inactive products are excluded', /p\.is_active = 1/.test(W),
+   'an unpublished product would surface on the Deals page');
+ok('the fragment takes EXACTLY ONE placeholder',
+   (W.match(/\?/g) || []).length === 1,
+   `found ${(W.match(/\?/g) || []).length} — both callers interpolate this ` +
+   'constant, so another ? shifts every bound parameter after it');
+ok('nothing user-supplied is interpolated into the fragment',
+   !/\$\{/.test(W),
+   'the fragment is built into SQL text; a template hole here is injection');
+/* ⚠️ REPOINTED 2026-12-09. Was `ORDER BY p.is_deal DESC`. That is no
+   longer the order, BY DECISION — owner, 2026-10-24: lead with the biggest
+   absolute dollar saving, because the previous order led with whatever was
+   newest and put 18 faucets above every vanity. is_deal was deliberately
+   demoted to the first tiebreak, and collectionsController records the
+   consequence and the one-line way to revert it.
+
+   So this assertion was not stale through drift; it was asserting a
+   superseded decision. Replaced with the order that was actually chosen,
+   including the two load-bearing details the comment there calls out. */
+{
+  const ord = (ctrlSrc.match(/ORDER BY \(COALESCE[\s\S]{0,200}?p\.id DESC/) || [''])[0];
+  ok('the deals pool leads with the biggest absolute saving',
+     /ORDER BY \(COALESCE\(p\.compare_price, p\.price\) - p\.price\) DESC/.test(ord),
+     'owner decision 2026-10-24 — dollars, not percent, and not recency');
+  ok('COALESCE guards a NULL compare_price on a hand-pick',
+     /COALESCE\(p\.compare_price, p\.price\)/.test(ord),
+     'NULL - price is NULL, which MariaDB sorts as a value rather than ' +
+     'erroring; a hand-pick with no markdown would sort unpredictably');
+  ok('hand-picks are the FIRST tiebreak, so they win among equal savings',
+     /DESC,\s*\n?\s*p\.is_deal DESC/.test(ord),
+     'is_deal has fallen out of the sort entirely — a hand-pick with no ' +
+     'markdown now has nothing keeping it above an identical non-pick');
+  ok('the sort is total — p.id DESC is last',
+     /p\.id DESC\s*$/.test(ord.trim()),
+     'without a unique final key the pool order is undefined between ties, ' +
+     'and both the facet counts and the 48-row page slice read this array');
+}
 ok('the sale query failure is logged, not swallowed',
    /sale query FAILED/.test(ctrlSrc),
    'a silent catch makes a broken query look like an empty promotion');

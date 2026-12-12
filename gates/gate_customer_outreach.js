@@ -490,8 +490,41 @@ async function resendWith(stub, blocked, to) {
   /* CSRF is global middleware, not per-route. Checked because that is WHY
      there is nothing per-route to add — and if that middleware is ever
      removed, every POST above becomes forgeable at once. */
-  const SRV = read('src/server.js');
-  check(/_CSRF_SAFE/.test(SRV) && /token !== expected/.test(SRV),
+  /* ⚠️ REPOINTED 2026-12-09. This read src/server.js for _CSRF_SAFE and
+     the comparison. Validation moved to src/middleware/csrf.js so that
+     multipart requests could be checked AFTER multer parses them — the
+     move is recorded in server.js itself. The guard is unchanged; only
+     its address changed. Assert BOTH halves, because either alone is
+     useless: the validator must exist, and server.js must still mount it. */
+  const SRV  = read('src/server.js');
+  const CSRF = read('src/middleware/csrf.js');
+  /* The guard is now a three-file chain, so check the chain rather than
+     any one spelling of the comparison. `token !== expected` is gone
+     because the compare became constant-time — a strengthening that the
+     old assertion would have read as a removal. */
+  /* ⚠️ COMMENTS STRIPPED, AND THAT IS NOT PEDANTRY. csrfToken.js explains
+     in a comment WHY the length guard is needed before timingSafeEqual.
+     A raw match therefore found "timingSafeEqual" in the prose and passed
+     even with the real call replaced by `a.toString() === b.toString()` —
+     caught by the mutation harness, not by reading. Same failure mode as
+     gate_cutover_config's SITE_URL check, fixed the same day. */
+  const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const TOK = strip(read('src/utils/csrfToken.js'));
+  check(/SAFE_METHODS\.has\(req\.method\)\) return next\(\)/.test(CSRF) &&
+        /t\.verify\(req\)\s*\?\s*next\(\)\s*:\s*_reject/.test(CSRF) &&
+        /if \(!t\.verify\(req\)\) return _reject/.test(CSRF),
+        'the guard lets safe methods through and rejects on a failed verify',
+        'middleware/csrf.js no longer rejects a mismatched token');
+  check(/status\(403\)/.test(CSRF),
+        'a failed CSRF check is a 403, not a silent pass');
+  check(/const expected = makeToken\(req\.sessionID\)/.test(TOK) &&
+        /timingSafeEqual/.test(TOK) &&
+        /a\.length === b\.length/.test(TOK),
+        'verify() compares against a token derived from the session, in ' +
+        'constant time, with the length guard timingSafeEqual requires',
+        'a length mismatch would throw instead of returning false, and a ' +
+        'naive === leaks the token a byte at a time');
+  check(/app\.use\(require\('\.\/middleware\/csrf'\)\.globalGuard\)/.test(SRV),
         'the global CSRF middleware still guards every non-GET',
         'Without it the outreach POSTs are forgeable. There is no per-route ' +
         'CSRF in this app by design — this is the whole of it.');
@@ -551,15 +584,58 @@ async function resendWith(stub, blocked, to) {
   check(/CREATE TABLE IF NOT EXISTS `customer_messages`/.test(MIG) &&
         /CREATE TABLE IF NOT EXISTS `customer_merges`/.test(MIG),
         'the migration creates both tables');
-  const inserted = (OUT.match(/\(customer_id, order_id, to_email, to_name, kind, template_key,\s*\n\s*subject, body_html, sent_ok, error, actor\)/) || [])[0];
-  check(!!inserted, 'the INSERT column list is in the expected shape');
-  if (inserted) {
-    const cols = inserted.replace(/[()\n]/g, ' ').split(',').map(s => s.trim()).filter(Boolean);
-    const missing = cols.filter(c => !new RegExp('`' + c + '`').test(MIG));
-    check(missing.length === 0,
-          'every column customer_messages is written with exists in the migration',
-          missing.length ? 'in the INSERT but not the schema: ' + missing.join(', ') : '');
+  /* ⚠️ REPOINTED 2026-12-09. This pinned the column list as an exact
+     literal, newlines and all. The call log (2026-10-27) legitimately
+     added `outcome` and `contact_phone`, so it went red on correct code —
+     and worse, it was the WRONG INVARIANT even when green: a frozen list
+     forbids every future column while checking nothing that can actually
+     break at runtime.
+
+     What CAN break, and silently, is the count. If the column list and
+     the VALUES placeholders disagree, mysql2 binds the wrong value to the
+     wrong column; with MySQL in non-strict mode an out-of-range value
+     lands as an EMPTY STRING rather than an error — the recurring defect
+     in this codebase. So: every column the log is useless without must be
+     present, and the arity must match. */
+  const ins = (OUT.match(/INSERT INTO customer_messages[\s\S]*?VALUES\s*\([^)]*\)/i) || [''])[0];
+  check(!!ins, 'the INSERT INTO customer_messages is present');
+
+  const cols = ((ins.match(/\(([^)]*)\)\s*VALUES/i) || [])[1] || '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split(',').map(s => s.trim()).filter(Boolean);
+  const holders = ((ins.match(/VALUES\s*\(([^)]*)\)/i) || [])[1] || '')
+    .split(',').map(s => s.trim()).filter(s => s === '?').length;
+
+  check(cols.length > 0 && cols.length === holders,
+        `the column list and the VALUES placeholders agree ` +
+        `(${cols.length} columns, ${holders} placeholders)`,
+        'a mismatch binds values to the wrong columns, and in non-strict ' +
+        'mode the overflow is stored as an empty string with no error');
+
+  /* Not the whole list — only the columns without which the log cannot do
+     its job: who it went to, what was said, and whether it arrived. */
+  for (const need of ['customer_id', 'to_email', 'kind',
+                      'subject', 'body_html', 'sent_ok', 'actor']) {
+    check(cols.includes(need),
+          `the outreach log records ${need}`,
+          `without ${need} a sent message cannot be traced or audited`);
   }
+  /* ⚠️ Columns added AFTER the original migration live in their own
+     RUNME file, so the schema is the union of them. Checking only the
+     first file would report `outcome` and `contact_phone` as missing
+     when they are simply defined in the ALTER that introduced them —
+     and the fix for that false alarm would have been to delete the
+     check, losing a real guard. Read every migration. */
+  const SCHEMA = fs.readdirSync(path.join(ROOT, 'migrations'))
+    .filter(f => f.endsWith('.sql'))
+    .map(f => fs.readFileSync(path.join(ROOT, 'migrations', f), 'utf8'))
+    .join('\n');
+  const missing = cols.filter(c =>
+    !new RegExp('`' + c + '`').test(SCHEMA) && !new RegExp('\\b' + c + '\\b').test(SCHEMA));
+  check(missing.length === 0,
+        'every column customer_messages is written with exists in a migration',
+        missing.length ? 'in the INSERT but in no migration: ' + missing.join(', ')
+                       : '');
   /* ⚠️ BOTH FKs, NAMED. A bare /ON DELETE SET NULL/ passed while the ORDER
      FK had been switched to CASCADE, because the CUSTOMER FK still said SET
      NULL and one match satisfied the regex (harness mutation 21). Each

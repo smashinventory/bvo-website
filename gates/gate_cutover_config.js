@@ -52,8 +52,14 @@ console.log('--- one definition of the site address ---');
 {
   const siteUrl = require('../src/utils/siteUrl');
 
+  /* ⚠️ stripComments, 2026-12-09. This read the RAW file while its sibling
+     check below already stripped comments, so a ⚠️ note explaining the
+     rule — "this file had a `SITE_URL ||` fallback, do not add another" —
+     tripped the gate. A rule that cannot be written down next to the code
+     it governs will be rediscovered the hard way; that is how all four of
+     today's offenders got written. Comments cannot pick a host. */
   const offenders = SRC.filter(f =>
-    f !== 'src/utils/siteUrl.js' && /SITE_URL\s*\|\|/.test(read(f)));
+    f !== 'src/utils/siteUrl.js' && /SITE_URL\s*\|\|/.test(stripComments(read(f))));
   ok('no file hardcodes its own SITE_URL fallback',
      offenders.length === 0,
      offenders.join(', ') + ' — copy the literal once and the two hosts diverge again');

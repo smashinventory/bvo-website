@@ -282,9 +282,30 @@ ok('the category id comes from the shared config, not a literal',
    /SAMPLE\.CATEGORY_ID/.test(assign), assign);
 /* The price lookup is the control this module leans on. If that comment
    and that query stop agreeing, free samples are the least of it. */
-ok('the price is still read from the DB in the same query',
-   /SELECT price, compare_price, category_id FROM products/.test(cartSrc),
-   'the authoritative lookup changed shape');
+/* ⚠️ REWRITTEN 2026-12-09. This matched the literal string
+   `SELECT price, compare_price, category_id FROM products`. The query
+   still does exactly what this check exists to protect — it gained a
+   LEFT JOIN for the primary image and table aliases (`p.`), and the
+   literal stopped matching. The gate had been red ever since, carried in
+   every push script's "expected red" list, guarding nothing.
+
+   Asserting a SQL string verbatim makes a gate break on formatting. What
+   matters is the PROPERTY: all three authoritative fields come from the
+   products table in the lookup, and price is assigned from that row and
+   never from the request. Both are asserted below, so a cosmetic edit
+   passes and the actual regression — trusting a client-supplied price —
+   still fails. */
+{
+  const sel = (cartSrc.match(/SELECT[\s\S]{0,400}?FROM\s+products\b[\s\S]{0,300}?WHERE[^`]*/i) || [''])[0];
+  ok('the authoritative lookup still selects price, compare_price and category_id from products',
+     /\bprice\b/.test(sel) && /\bcompare_price\b/.test(sel) && /\bcategory_id\b/.test(sel),
+     'the lookup no longer reads all three from the products table: ' + (sel.slice(0, 120) || 'no SELECT ... FROM products found'));
+
+  const priceAssign = (cartSrc.match(/pricef\s*=\s*[^;]+;/) || [''])[0];
+  ok('price is assigned from the DB row, not the request',
+     /rows\[0\]\.price/.test(priceAssign) && !/req\.(body|query|params)/.test(priceAssign),
+     priceAssign || 'no pricef assignment found');
+}
 
 console.log('--- PART 6: no NaN reaches a reported figure ---');
 /* The earlier NaN assertion passed a mutation because toCents() rescues

@@ -84,8 +84,54 @@ check(!!save, 'saveBundle exists');
 if (save) {
   check(/status\(401\)/.test(save[0]), 'saveBundle returns 401 when signed out');
   check(/req\.session[\s\S]{0,40}customerId/.test(save[0]), 'it reads the session for the customer');
-  check(/INSERT INTO saved_bundles/i.test(save[0]), 'it inserts into saved_bundles');
-  check(/customer_id/.test(save[0]), 'the insert records which customer owns the row');
+  /* ⚠️ REPOINTED 2026-12-09. These two looked for the INSERT inside
+     saveBundle's own body. The 2026-10-24 fix for "I land in my dashboard
+     with the bundle not saved" moved it into pendingBundle.insert() so
+     that the save-now path and the save-after-sign-in path could not
+     drift apart — which is exactly the right change, and it turned both
+     of these red. Assert the delegation here and the INSERT where it now
+     lives, below. */
+  check(/pendingBundle\.insert\(/.test(save[0]),
+        'saveBundle delegates to pendingBundle.insert');
+  check(!/INSERT INTO saved_bundles/i.test(save[0]),
+        'saveBundle does NOT carry its own copy of the INSERT — two ' +
+        'implementations of "save a bundle" is the drift this fix removed');
+}
+
+/* The INSERT itself, wherever it lives. ONE call site, and it names the
+   owner — a row with no customer_id is visible to nobody and counts
+   against nobody's limit. */
+{
+  const pb = fs.readFileSync(
+    path.join(__dirname, '..', 'src/services/pendingBundle.js'), 'utf8');
+  const ins = (pb.match(/INSERT INTO saved_bundles[\s\S]{0,400}?\);/i) || [''])[0];
+  check(!!ins, 'pendingBundle.js holds the saved_bundles INSERT');
+  check(/customer_id/.test(ins), 'the insert records which customer owns the row');
+  check(/\[customerId,/.test(ins),
+        'customerId is the first bound parameter, matching the column list');
+
+  /* One writer, repo-wide. A second INSERT anywhere is how the limit and
+     the ownership column get forgotten on one path only. */
+  const writers = [];
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); }
+      else if (e.name.endsWith('.js') &&
+               /INSERT INTO saved_bundles/i.test(fs.readFileSync(p, 'utf8'))) {
+        writers.push(path.relative(path.join(__dirname, '..'), p));
+      }
+    }
+  })(path.join(__dirname, '..', 'src'));
+  check(writers.length === 1 && writers[0] === 'src/services/pendingBundle.js',
+        'exactly ONE place inserts a saved bundle (found: ' +
+        (writers.join(', ') || 'none') + ')');
+
+  /* The cap is enforced BEFORE the insert, not after. */
+  const iCount = pb.indexOf('too-many-saved');
+  const iIns   = pb.search(/INSERT INTO saved_bundles/i);
+  check(iCount !== -1 && iIns !== -1 && iCount < iIns,
+        'the saved-bundle cap is checked before the row is written');
 }
 /* The two account-side routes DO redirect, and SHOULD be guarded. */
 check(/router\.get\('\/bundles',\s*requireAuth/.test(acctRte.replace(/\s+/g, ' ').replace(/ ,/g, ',')) ||
