@@ -7,6 +7,21 @@ Every document for this project. Nothing lives outside `BVO Node.js/docs/`.
 **New session:** you have a summary of ONE previous thread. This is all of
 them. Read what the task touches BEFORE forming a view.
 
+## ⚠️ READ THESE THREE IN FULL. CONSULT THE REST.
+
+| | |
+|---|---|
+| `CLAUDE.md` | auto-loaded, working rules |
+| `docs/00-start/CURRENT_STATE.md` | what the site is, what keeps it alive, what is wrong with it now |
+| `docs/00-start/CONSTRAINTS.md` | the standing "do not do this" list |
+
+Everything else below is REFERENCE — open it when the task touches it,
+not before. That distinction is the whole point of this restructure:
+on 2026-12-09 the "read before any work" set measured 373 KB, roughly
+95k tokens, which a session paid before doing anything. Most of it was
+closed history nobody needed. Reading a 98 KB brief to change a CSS
+rule is not diligence, it is the reason sessions ran out of room.
+
 **The numbered Rules (8, 9, 10, 11, 13, 14) are in**
 `docs/00-start/BVO_AUDIT_BRIEF.md` — not in CLAUDE.md.
 
@@ -16,16 +31,17 @@ line — add one to the top of that file, under its H1, then reindex.
 
 ---
 
-## START HERE — read before any work
+## START HERE — three to read, the rest to consult
 
 | Document | Purpose |
 |---|---|
 | `CLAUDE.md` (repo root) | Working rules, brand canon, process. Auto-loaded by every session. |
 | `docs/00-start/BVO_AUDIT_BRIEF.md` | The numbered Rules (8, 9, 10, 11, 13, 14), architecture, the category table and the live DB inventory. Open this before any structural work. |
+| `docs/00-start/CONSTRAINTS.md` | Things that must NOT be done, and why. Each one is here because doing it |
+| `docs/00-start/CURRENT_STATE.md` | What this site is, what keeps it running, and what is currently wrong with |
 | `docs/00-start/OPEN_ITEMS.md` | Outstanding work, numbered. Check here before starting anything — it may already be logged. |
 | `docs/00-start/PROJECT_BRIEF.md` | What BVO is, its scope and history, and the owner preferences every session should follow. |
 | `docs/00-start/SCOPE_45.md` | The owner's 45-point scope, verbatim and numbered. THE canonical numbering: an item number quoted anywhere — commit, gate, conversation — means the number in this file. Check status here before starting anything in the payment-risk, address or checkout-stage work. |
-| `docs/00-start/VERIFY_QUEUE.md` | ## ⚠️ THIS LIST WAS STALE — READ BEFORE TREATING ANYTHING BELOW AS OPEN |
 
 ## ARCHITECTURE — how a thing is built and why
 
@@ -50,7 +66,7 @@ line — add one to the top of that file, under its H1, then reindex.
 
 | Document | Purpose |
 |---|---|
-| `docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md` | Top 10 opportunities read off Search Console, GA4 and Clarity on 2026-11-29, ranked by consequence. Also records what is NOT a problem (Core Web Vitals, sitemaps, UI frustration) so it is not re-investigated. |
+| `docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md` | ⚠ NO DESCRIPTION — titled "BVO — Top 10 opportunities from Search Console, GA4 and Clarity" |
 | `docs/briefs/BVO_BRAND_ONBOARDING_PLAYBOOK.md` | Step-by-step playbook for adding a new brand to the catalogue. |
 | `docs/briefs/BVO_CHECKOUT_SPEC.md` | ⚠ NO DESCRIPTION — titled "BVO Checkout — Multi-Page Specification" |
 | `docs/briefs/BVO_COMMERCE_STACK_BRIEF.md` | The canonical record of how BVO takes money, what happens to an order between |
@@ -65,6 +81,7 @@ line — add one to the top of that file, under its H1, then reindex.
 | `docs/briefs/SHIPPING_GAP_ANALYSIS.md` | Field-by-field gap analysis between the BVO shipping form and the SpeedShip API. |
 | `docs/briefs/SHIPPING_WWEX_BRIEF.md` | WWEX / SpeedShip V4 integration. Read before touching wwexService, shippingController or the shipping admin views. |
 | `docs/briefs/SHOPIFY_IMPORT_BRIEF.md` | Standing rules for importing the Shopify catalogue. |
+| `docs/briefs/UNTYPED_PRODUCTS_PROPOSAL.md` | ⚠ NO DESCRIPTION — titled "The 172 untyped products — what they are and what to call them" |
 | `docs/briefs/WC_MARKET_ANALYSIS.md` | WC national demand arc, seasonality and the RFL store-level comparison, plus the two data-integrity findings that void all pre-2024 RFL revenue and any quote-conversion metric. Read the ⚠️ section before quoting any RFL number earlier than Jan 2024. |
 | `docs/briefs/WC_REPORTS_SPEC.md` | Parked spec for a WC analogue of the JMV reports dashboard — models, velocity, colours, sizes and tops from the national inventory feed. Units only, no financials. Not approved; see OPEN_ITEMS #22. |
 | `docs/briefs/WWEX_SUPPORT_REQUEST.md` | Open integration questions raised with WWEX, and their answers. |
@@ -107,7 +124,9 @@ line — add one to the top of that file, under its H1, then reindex.
 |---|---|
 | `docs/history/CHANGE_LOG_BRIEF.md` | The running log of every change, with dates and reasons. Search here first when asking when something broke. |
 | `docs/history/JOURNAL_2026-08-29.md` | Work journal, 29 Aug 2026. |
+| `docs/history/RESOLVED_ITEMS.md` | Closed work, with the evidence that closed it. Split out of OPEN_ITEMS.md |
 | `docs/history/VANITY_MODELS_CUTOVER_NOTES.md` | Notes from the vanity models cutover. |
+| `docs/history/VERIFY_QUEUE.md` | ## ⚠️ THIS LIST WAS STALE — READ BEFORE TREATING ANYTHING BELOW AS OPEN |
 
 ## ⚠ UNFILED — these folders are not in the section list
 
@@ -124,6 +143,8 @@ Either move them into an existing section, or add the folder to
 | `docs/RECOVER_STRANDED_ORDERS.md` | ⚠ NO DESCRIPTION — titled "Recovering the two orders stranded by the 2026-10-21 webhook defect" |
 | `docs/SCHEDULED_jmv_review_figures_refresh.md` | ⚠ NO DESCRIPTION — titled "Scheduled task — monthly JMV review-figure refresh" |
 | `docs/SESSION_HANDOFF.md` | ⚠ NO DESCRIPTION — titled "SESSION HANDOFF — written 2026-10-21, late" |
+| `docs/baseline/BASELINE_2026-12-05.md` | ⚠ NO DESCRIPTION — titled "Pre-change baseline — captured 2026-12-05" |
+| `docs/policy/WARRANTY_SECTION_DRAFT.md` | ⚠ NO DESCRIPTION — titled "Warranty section — draft revision for /pages/returns-policy" |
 
 ---
 

@@ -8,6 +8,25 @@ It lists every document for this project, what each governs, and where new
 notes go. You start each session with a summary of ONE previous thread;
 the index is the accumulated knowledge of all of them.
 
+## ⛔ SECOND ACTION — READ THE CURRENT STATE, THEN THE CONSTRAINTS
+
+    docs/00-start/CURRENT_STATE.md
+    docs/00-start/CONSTRAINTS.md
+
+CURRENT_STATE says what the site is, what feeds it, what runs on a schedule
+and — importantly — what is wrong with it right now. CONSTRAINTS is the
+
+standing "do not" list: short on purpose, every entry there because doing
+it once already cost something.
+
+**These two files, plus this one, are the whole mandatory read.** Everything
+else in the index is reference: open it when the task touches it, not
+before. Restructured 2026-12-09, because the old "read before any work" set
+had reached 373 KB — about 95k tokens spent before any work began, most of
+it closed history. If you find yourself reading a 98 KB brief to change a
+CSS rule, that is not diligence; it is why sessions used to run out of room.
+Read what the task touches. Use the index to find it.
+
 **The numbered Rules are in `docs/00-start/BVO_AUDIT_BRIEF.md`, not here.**
 Rule 8 (one internal taxonomy), Rule 9 (self-documenting code), Rule 10
 (canonical data sources), Rule 11 (CSS size limit), Rule 13 (swatches and chips) and Rule 14

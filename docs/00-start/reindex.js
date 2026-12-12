@@ -44,7 +44,7 @@ const SELF      = 'INDEX.md';
 /* Folder order and what each is for. A folder not listed here still gets
    indexed — under "UNFILED", loudly — so a new folder cannot hide. */
 const SECTIONS = [
-  ['00-start',     'START HERE — read before any work'],
+  ['00-start',     'START HERE — three to read, the rest to consult'],
   ['architecture', 'ARCHITECTURE — how a thing is built and why'],
   ['definitions',  'DEFINITIONS — settled meanings. Do not re-derive.'],
   ['briefs',       'BRIEFS — feature and integration specs'],
@@ -107,6 +107,21 @@ function build() {
   L.push('');
   L.push('**New session:** you have a summary of ONE previous thread. This is all of');
   L.push('them. Read what the task touches BEFORE forming a view.');
+  L.push('');
+  L.push('## ⚠️ READ THESE THREE IN FULL. CONSULT THE REST.');
+  L.push('');
+  L.push('| | |');
+  L.push('|---|---|');
+  L.push('| `CLAUDE.md` | auto-loaded, working rules |');
+  L.push('| `docs/00-start/CURRENT_STATE.md` | what the site is, what keeps it alive, what is wrong with it now |');
+  L.push('| `docs/00-start/CONSTRAINTS.md` | the standing "do not do this" list |');
+  L.push('');
+  L.push('Everything else below is REFERENCE — open it when the task touches it,');
+  L.push('not before. That distinction is the whole point of this restructure:');
+  L.push('on 2026-12-09 the "read before any work" set measured 373 KB, roughly');
+  L.push('95k tokens, which a session paid before doing anything. Most of it was');
+  L.push('closed history nobody needed. Reading a 98 KB brief to change a CSS');
+  L.push('rule is not diligence, it is the reason sessions ran out of room.');
   L.push('');
   L.push('**The numbered Rules (8, 9, 10, 11, 13, 14) are in**');
   L.push('`docs/00-start/BVO_AUDIT_BRIEF.md` — not in CLAUDE.md.');
