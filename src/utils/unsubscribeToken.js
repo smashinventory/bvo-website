@@ -95,7 +95,11 @@ function verify(token) {
 }
 
 /** The full link to put in an email footer. */
-function url(email, base = 'https://www.bathroomvanitiesoutlet.com') {
+/* ⚠️ DEFAULT COMES FROM siteUrl, EVALUATED PER CALL. A literal here
+   meant every unsubscribe link in every sent email baked the www host,
+   so moving the site would have broken the one link that is legally
+   required to work. Caught 2026-12-09 by gate_cutover_config. */
+function url(email, base = require('./siteUrl').base()) {
   const t = sign(email);
   return t ? `${base}/unsubscribe?t=${encodeURIComponent(t)}` : null;
 }

@@ -43,6 +43,9 @@
 function pool() { return require('../config/database').bvoPool; }
 
 const unsubToken = require('../utils/unsubscribeToken');
+/* ⚠️ The host comes from siteUrl.js, never a literal — see its header.
+   This file copied the www literal into three places; caught 2026-12-09. */
+const siteUrl    = require('../utils/siteUrl');
 /* Pure rules at module scope; its pool is lazy too, so this stays loadable
    by the gate without a database. One definition of "recently contacted",
    shared with the admin order page — a second copy here is how the list and
@@ -328,12 +331,12 @@ async function run({ dryRun = false } = {}) {
         customer_first_name: r.ship_first_name || 'there',
         product_name:        r.first_item || 'your order',
         product_url:         r.first_slug
-          ? `https://www.bathroomvanitiesoutlet.com/products/${r.first_slug}`
-          : 'https://www.bathroomvanitiesoutlet.com/',
+          ? siteUrl.url(`/products/${r.first_slug}`)
+          : siteUrl.url('/'),
         cart_total:          Number(r.total).toLocaleString('en-US', { minimumFractionDigits: 2 }),
         /* The link that actually enrols somebody in the 10%. NOT
            /collections/sale, which enrols nobody — see offerClaim.js. */
-        offer_url:           'https://www.bathroomvanitiesoutlet.com/account/login?offer=platinum&optin=1',
+        offer_url:           siteUrl.url('/account/login?offer=platinum&optin=1'),
         unsubscribe_url:     unsubToken.url(r.email) || '',
         postal_address:      postalAddressLine(),
         phone:               '(877) 777-1948',

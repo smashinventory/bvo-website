@@ -62,6 +62,9 @@ const multer = require('multer');
 function pool() { return require('../config/database').bvoPool; }
 
 const tiers = require('../utils/tiers');
+/* ⚠️ Host from siteUrl.js only. This file had both a `SITE_URL ||`
+   fallback and two literals; caught 2026-12-09 by gate_cutover_config. */
+const siteUrl = require('../utils/siteUrl');
 /* ⚠️ REQUIRED AT THE TOP, NOT INSIDE THE HANDLER. node --check passes on a
    missing require — it is a ReferenceError at RUNTIME, and the notify code
    runs AFTER the application row is committed. The applicant would have
@@ -494,7 +497,7 @@ exports.submit = async (req, res, next) => {
         `New trade application — ${businessName}`,
         `<p>A trade application has been submitted and is waiting for review.</p>
          <table style="border-collapse:collapse;font-family:system-ui,sans-serif">${rows}</table>
-         <p style="margin-top:16px"><a href="${(process.env.SITE_URL || 'https://www.bathroomvanitiesoutlet.com')}/admin/trade?status=pending">Review it in the admin</a></p>
+         <p style="margin-top:16px"><a href="${siteUrl.url('/admin/trade?status=pending')}">Review it in the admin</a></p>
          <p style="color:#6E7682;font-size:13px">Uploaded documents are not attached — open the application in the admin to view them.</p>`);
     } catch (err) {
       console.error('[trade] ADMIN NOTIFY FAILED — application', email,
@@ -520,7 +523,7 @@ exports.submit = async (req, res, next) => {
           `<p>Thanks — we have your application for a BVO trade account${businessName ? ' for ' + esc(businessName) : ''}.</p>
            <p>We review these by hand, usually within one business day. There is nothing more you need to do; we will email you either way.</p>
            <p><strong>Your account is set up under this email address.</strong> There is no password — sign in at
-           <a href="${esc(process.env.SITE_URL || 'https://www.bathroomvanitiesoutlet.com')}/account">bathroomvanitiesoutlet.com/account</a>
+           <a href="${esc(siteUrl.url('/account'))}">bathroomvanitiesoutlet.com/account</a>
            and we email you a code. <strong>Trade pricing only shows while you are signed in</strong>, so once you are approved, sign in and the discount appears in your cart automatically.</p>
            <p>Questions in the meantime: <a href="mailto:support@bathroomvanitiesoutlet.com">support@bathroomvanitiesoutlet.com</a>.</p>`,
           businessName);

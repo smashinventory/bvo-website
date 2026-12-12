@@ -54,7 +54,17 @@ const rules      = require('../config/stockNotify');
 const unsubToken = require('../utils/unsubscribeToken');
 
 const TEMPLATE_KEY = 'back_in_stock';
-const CANON = 'https://www.bathroomvanitiesoutlet.com';
+/* ⚠️ NOT A LITERAL, AND NOT A MODULE-LOAD CONSTANT. siteUrl.js exists
+   because the host was copied into 18 places with two different spellings,
+   and the canonical tag then disagreed with the sitemap. This file was one
+   of four that copied it again after that was fixed — found 2026-12-09 by
+   gate_cutover_config, which had been red and assumed stale.
+
+   A function rather than a const because a cron job may be required before
+   its .env is loaded, and `const X = base()` would then freeze the wrong
+   host for the life of the process. */
+const siteUrl = require('../utils/siteUrl');
+const CANON = () => siteUrl.base();
 
 /* ── FIND WHAT IS READY ──────────────────────────────────────────────────
    One query, joined to live inventory. Returns candidates; the DECISION of
@@ -144,7 +154,7 @@ async function run({ dryRun = false, limit = rules.RULES.MAX_PER_RUN } = {}) {
 
   let sent = 0, failed = 0;
   for (const row of toSend) {
-    const url   = `${CANON}/products/${row.product_slug}`;
+    const url   = siteUrl.url(`/products/${row.product_slug}`);
     const token = unsubToken.sign(row.email);
 
     try {
@@ -152,7 +162,7 @@ async function run({ dryRun = false, limit = rules.RULES.MAX_PER_RUN } = {}) {
         product_name:    row.product_name,
         product_url:     url,
         price_line:      priceLine(row),
-        unsubscribe_url: unsubToken.url(row.email, CANON),
+        unsubscribe_url: unsubToken.url(row.email, CANON()),
       });
 
       /* ⚠️ STAMPED ONLY AFTER THE SEND RESOLVES. Stamping first would make a
