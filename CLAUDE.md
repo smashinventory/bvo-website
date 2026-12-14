@@ -356,6 +356,14 @@ must be added to the ladder or it will reproduce this.
    cd "/Users/user/Desktop/ShopPro Project/OnlineSmartPOS/BVO Node.js" && bash git_push_whatever.sh
    ```
 
+   **No `[y/N]` confirmation prompt inside the script.** Owner instruction,
+   2026-12-14. Running the command IS the approval — the script was handed
+   over, read, and deliberately invoked. A second "Push to origin/main?"
+   adds a keystroke and nothing else, and it has already cost a round trip
+   once: the comparison was `[ "$a" = "y" ]`, so a capital `Y` was read as
+   "no" and stopped without pushing. Let the script verify, commit and
+   push. The verification steps are the safety; the prompt never was.
+
    Sam may be in a fresh terminal, so a bare `bash script.sh` fails. Never
    paste the script's *contents* into chat for him to run — zsh performs
    history expansion on `!`, and the shebang alone dies with
