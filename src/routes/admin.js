@@ -142,6 +142,10 @@ router.post('/orders/:id/tracking/notify',          ordersCtrl.notifyTracking);
 router.post('/orders/:id/notes',                    ordersCtrl.addNote);
 router.post('/orders/:id/documents',  ordersCtrl.documentUploadMiddleware, requireCsrf, ordersCtrl.uploadDocument);
 router.post('/orders/:id/capture',                  ordersCtrl.capturePayment);
+// Refund captured money. The counterpart to cancel-authorization below:
+// before capture there is nothing to refund and the hold is released;
+// after capture only this gets the money back. Full or partial.
+router.post('/orders/:id/refund',                   ordersCtrl.refundPayment);
 // Release a hold on an order rejected during validation. NOT a refund —
 // before capture there is no charge to refund. See the controller.
 router.post('/orders/:id/cancel-authorization',     ordersCtrl.cancelAuthorization);

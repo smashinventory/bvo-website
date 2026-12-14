@@ -681,22 +681,57 @@ exports.cancelAuthorization = async (paymentIntentId) => {
  * what orders.payment_transaction_id holds, so callers never have to walk
  * the object graph to issue a refund.
  */
-exports.refund = async (paymentIntentId, amount) => {
+exports.refund = async (paymentIntentId, amount, scope) => {
   try {
+    /* ⚠️ THE IDEMPOTENCY KEY HAS TO CARRY A CALLER SCOPE, AND THE REASON IS
+       A MONEY BUG THAT WAS SITTING IN HERE UNUSED.
+
+       Stripe treats a repeated (payment_intent, amount) pair as a NEW
+       refund, so a double-submitted admin form refunds twice. The original
+       key was `refund_<pi>_<cents>`, which stops that — and also silently
+       stops a SECOND, GENUINE refund of the same amount. Two $100 items
+       returned separately off one order: the first refunds, the second
+       gets handed back Stripe's cached copy of the first. The admin sees a
+       success message and a refund id, the customer is $100 short, and
+       nothing anywhere reports an error. The original comment claimed only
+       that a DIFFERENT amount still goes through, which is true and was
+       not the dangerous half.
+
+       `scope` is a short caller-supplied string that makes the key unique
+       per intended refund — a return id, or an order id plus a timestamp
+       for an ad-hoc one. Double-submitting ONE form still collides and is
+       still deduped, which is the protection worth keeping; two separate
+       decisions no longer do.
+
+       Omitting scope keeps the old behaviour rather than throwing, so this
+       cannot break a caller that has not been updated. There are none
+       today — nothing called this function until 2026-12-14 — but a
+       refund path that fails closed on a missing argument would be worse
+       than one that merely deduplicates too eagerly. */
+    const key = `refund_${paymentIntentId}_${amount != null ? toCents(amount) : 'full'}`
+              + (scope ? `_${String(scope).slice(0, 64)}` : '');
+
     const refund = await client().refunds.create({
       payment_intent: paymentIntentId,
       ...(amount != null ? { amount: toCents(amount) } : {}),
-      /* Stripe treats a repeated (payment_intent, amount) pair as a new
-         refund, so a double-submitted admin form refunds twice. Scoping the
-         idempotency key to the amount means a genuine second partial refund
-         for a DIFFERENT amount still goes through. */
-    }, {
-      idempotencyKey: `refund_${paymentIntentId}_${amount != null ? toCents(amount) : 'full'}`,
-    });
-    return { ok: true, refundId: refund.id, status: refund.status };
+    }, { idempotencyKey: key });
+
+    return {
+      ok: true,
+      refundId: refund.id,
+      status: refund.status,
+      /* The amount Stripe actually returned, in dollars — NOT the amount
+         asked for. A caller that records its own request figure records
+         what it intended; this records what happened. */
+      amount: refund.amount / 100,
+    };
   } catch (err) {
     console.error('[stripe.refund]', err.type || 'error', err.message);
-    return { ok: false, error: err.message };
+    /* `charge_already_refunded` and an over-refund both arrive as ordinary
+       StripeInvalidRequestError. Passed through verbatim because Stripe's
+       own wording ("Charge ch_... has already been refunded.") tells the
+       admin more than anything generic this could substitute. */
+    return { ok: false, error: err.message, code: err.code || null };
   }
 };
 

@@ -1373,6 +1373,160 @@ exports.capturePayment = async (req, res) => {
 };
 
 /* ═══════════════════════════════════════════════════════════════
+   REFUND — give captured money back
+   ───────────────────────────────────────────────────────────────
+   THE OTHER HALF OF cancelAuthorization, BELOW. Before capture there is
+   no charge and the hold is released; after capture money has moved and
+   only a refund gets it back. The comment on cancelAuthorization has
+   pointed at "use refund, partial refund or write-off instead" since it
+   was written — this is the path it was pointing at. stripeService.refund
+   existed, complete, and nothing called it until now (2026-12-14).
+
+   Reached two ways, and both land here so there is ONE place that moves
+   money out:
+     · POST /admin/orders/:id/refund   — the Payment panel button
+     · returnsController.resolve       — a return resolved as a refund
+
+   ⚠️ THE AMOUNT IS CHECKED AGAINST WHAT IS LEFT, NOT AGAINST THE TOTAL.
+   orders.refunded_total is cumulative, so a second partial refund is
+   bounded by total − already-refunded. Checking against `total` would let
+   two $600 refunds out of a $1,060 order; Stripe would reject the second,
+   but only after BVO had told the admin it worked.
+   ═══════════════════════════════════════════════════════════════ */
+exports.refundPayment = async (req, res) => {
+  const conn = await bvoPool.getConnection();
+  try {
+    const id     = parseInt(req.params.id);
+    const reason = (req.body?.reason || '').toString().trim();
+
+    const [[order]] = await conn.query(
+      `SELECT id, order_number, total, payment_transaction_id, payment_status,
+              COALESCE(refunded_total, 0) AS refunded_total
+         FROM orders WHERE id = ?`, [id]
+    );
+    if (!order) return res.status(404).json({ ok: false, error: 'Order not found' });
+
+    /* Only a captured payment can be refunded. 'partially_refunded' is
+       included deliberately — money is still out there to return. */
+    const REFUNDABLE = ['captured', 'partially_refunded'];
+    if (!REFUNDABLE.includes(order.payment_status)) {
+      return res.status(400).json({
+        ok: false,
+        error: order.payment_status === 'auth_only'
+          ? 'This payment is authorized but not captured. Nothing has been '
+            + 'charged, so there is nothing to refund — use Release to drop the hold.'
+          : `Payment status is '${order.payment_status}' — only a captured payment can be refunded.`,
+      });
+    }
+    if (!order.payment_transaction_id) {
+      return res.status(400).json({ ok: false, error: 'No PaymentIntent on record' });
+    }
+
+    const total     = parseFloat(order.total) || 0;
+    const already   = parseFloat(order.refunded_total) || 0;
+    const remaining = Math.round((total - already) * 100) / 100;
+    if (remaining <= 0) {
+      return res.status(400).json({
+        ok: false,
+        error: `This order is already fully refunded ($${already.toFixed(2)} of $${total.toFixed(2)}).`,
+      });
+    }
+
+    /* Blank amount means "the rest of it". Expressed as an explicit amount
+       rather than Stripe's full-refund mode, because after a partial refund
+       a full refund means the REMAINDER, and sending no amount at that
+       point asks Stripe to refund the whole charge again. */
+    const raw = req.body?.amount;
+    let amount;
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      amount = remaining;
+    } else {
+      amount = parseFloat(raw);
+      /* ⚠️ Number('') === 0 and Number(null) === 0, both finite and both
+         "valid" by accident — the coercion family that keeps producing
+         defects in this codebase. The blank case is handled above, so
+         anything reaching here that is not a positive number is junk. */
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ ok: false, error: 'Enter a refund amount greater than zero.' });
+      }
+      amount = Math.round(amount * 100) / 100;
+      if (amount > remaining) {
+        return res.status(400).json({
+          ok: false,
+          error: already > 0
+            ? `Only $${remaining.toFixed(2)} is left to refund on this order `
+              + `($${already.toFixed(2)} of $${total.toFixed(2)} already refunded).`
+            : `That is more than the order total of $${total.toFixed(2)}.`,
+        });
+      }
+    }
+
+    /* ⚠️ SCOPED SO A SECOND GENUINE REFUND IS NOT SWALLOWED. See the note
+       in stripeService.refund: without this, two separate refunds of the
+       same amount on one order collide on the idempotency key and the
+       second silently returns the first one's record. The scope carries
+       what has already been refunded, which is different for every
+       successive refund on an order and identical across a double-submit
+       of the same form. */
+    const scope = `o${id}_after${Math.round(already * 100)}`;
+    const result = await stripePay.refund(order.payment_transaction_id, amount, scope);
+    if (!result.ok) {
+      return res.status(502).json({ ok: false, error: result.error });
+    }
+
+    /* The figure STRIPE returned, not the one asked for. */
+    const refunded    = Number.isFinite(result.amount) ? result.amount : amount;
+    const newTotal    = Math.round((already + refunded) * 100) / 100;
+    const fullyBack   = newTotal >= total - 0.005;
+    const newPayState = fullyBack ? 'refunded' : 'partially_refunded';
+
+    await conn.query(
+      `UPDATE orders
+          SET refunded_total = ?, refunded_at = NOW(), last_refund_id = ?,
+              payment_status = ?
+        WHERE id = ?`,
+      [newTotal, result.refundId, newPayState, id]
+    );
+
+    /* ⚠️ orders.status IS NOT TOUCHED ON A PARTIAL REFUND. A delivered
+       order with one item sent back is still delivered; flipping it to
+       'refunded' would hide it from the delivered figures and overstate
+       the refund. Only a full refund moves the order's own status. */
+    let fromStatus = null, toStatus = null;
+    if (fullyBack) {
+      const [[cur]] = await conn.query('SELECT status FROM orders WHERE id = ?', [id]);
+      if (cur && cur.status !== 'refunded') {
+        await conn.query(`UPDATE orders SET status = 'refunded' WHERE id = ?`, [id]);
+        fromStatus = cur.status;
+        toStatus   = 'refunded';
+      }
+    }
+
+    await logEvent(conn, id, 'payment_refunded', fromStatus, toStatus,
+      req.session?.adminUser || 'admin',
+      `Refunded $${refunded.toFixed(2)} of $${total.toFixed(2)} `
+      + `(${newTotal.toFixed(2)} total refunded) — ${result.refundId}`
+      + (reason ? ` — ${reason}` : ''));
+
+    return res.json({
+      ok: true,
+      refundId:       result.refundId,
+      amount:         refunded,
+      refundedTotal:  newTotal,
+      paymentStatus:  newPayState,
+      message: fullyBack
+        ? `$${refunded.toFixed(2)} refunded — this order is now fully refunded.`
+        : `$${refunded.toFixed(2)} refunded. $${(total - newTotal).toFixed(2)} of this order remains charged.`,
+    });
+  } catch (err) {
+    console.error('[ordersController.refundPayment]', err);
+    return res.status(500).json({ ok: false, error: 'Server error during refund' });
+  } finally {
+    conn.release();
+  }
+};
+
+/* ═══════════════════════════════════════════════════════════════
    CANCEL AUTHORIZATION — release the hold without charging
    ───────────────────────────────────────────────────────────────
    For an order rejected during Step 2 validation: the buyer could not be

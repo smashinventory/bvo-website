@@ -621,13 +621,69 @@ const disputeOpen = order.dispute_id
           <button class="btn btn-outline btn-sm" style="color:#c53030;border-color:#c53030"
                   data-act="releaseAuth">Release Hold</button>
         </div>
-        <% } else if (isCaptured) { %>
-        <span class="rag-pill rag-pill--green">Captured</span>
+        <% } else if (isCaptured || order.payment_status === 'partially_refunded') { %>
+        <%/* ── Refund ────────────────────────────────────────────────────
+             The counterpart to Release above. Before capture there is no
+             charge and the hold is dropped; after capture only a refund
+             returns the money.
+
+             ⚠️ THIS BUTTON DID NOT EXIST UNTIL 2026-12-14, and that is why
+             the comment on Release has pointed at "use refund, partial
+             refund or write-off instead" with nothing to point AT.
+             stripeService.refund was written, complete, and called by
+             nothing. Reported from production when a $1,060 order needed a
+             full refund and the admin had no control to do it with.
+
+             Shown for partially_refunded as well as captured, because
+             money is still out there to return. _refundRemaining is what
+             is LEFT, not the order total — after a partial refund, "refund
+             the rest" means the remainder. */%>
+        <%
+          const _refTotal     = parseFloat(order.total) || 0;
+          const _refAlready   = parseFloat(order.refunded_total) || 0;
+          const _refRemaining = Math.round((_refTotal - _refAlready) * 100) / 100;
+        %>
+        <div style="display:flex;gap:8px;align-items:center">
+          <% if (_refAlready > 0) { %>
+            <span class="rag-pill rag-pill--amber">Partly refunded</span>
+          <% } else { %>
+            <span class="rag-pill rag-pill--green">Captured</span>
+          <% } %>
+          <% if (_refRemaining > 0) { %>
+          <button class="btn btn-outline btn-sm" style="color:#c53030;border-color:#c53030"
+                  data-act="refundPayment"
+                  data-a1="<%= _refRemaining.toFixed(2) %>">Refund…</button>
+          <% } %>
+        </div>
+        <% } else if (order.payment_status === 'refunded') { %>
+        <span class="rag-pill rag-pill--red">Fully refunded</span>
         <% } else if (order.payment_status === 'canceled') { %>
         <span class="rag-pill rag-pill--red">Authorization Released</span>
         <% } %>
       </div>
       <div class="detail-meta">
+        <%/* The refund record. Shown whenever any money has gone back, so
+             the page never reports a plain "Captured $1,060" on an order
+             that is $400 lighter than that. */%>
+        <% if ((parseFloat(order.refunded_total) || 0) > 0) { %>
+        <div class="detail-meta-row">
+          <span>Refunded</span>
+          <span style="color:#c53030;font-weight:600">
+            −$<%= (parseFloat(order.refunded_total) || 0).toFixed(2) %>
+            of $<%= (parseFloat(order.total) || 0).toFixed(2) %>
+            <% if (order.refunded_at) { %>
+              · <%= new Date(order.refunded_at).toLocaleDateString('en-US',
+                    { month:'short', day:'numeric', year:'numeric' }) %>
+            <% } %>
+          </span>
+        </div>
+        <% if (order.last_refund_id) { %>
+        <div class="detail-meta-row">
+          <span>Last refund</span>
+          <span style="font-family:monospace;font-size:11px"><%= order.last_refund_id %></span>
+        </div>
+        <% } %>
+        <% } %>
         <% if (isAuthOnly) { %>
         <div class="detail-meta-row">
           <span>Status</span>
@@ -1628,6 +1684,71 @@ async function doCapture() {
    is never debited. Irreversible — a released hold cannot be
    re-captured, the customer would have to pay again — hence the
    explicit confirm and the required reason. */
+/* ── REFUND ───────────────────────────────────────────────────────────
+ * Returns captured money. The counterpart to doReleaseAuth below, which
+ * only works BEFORE capture.
+ *
+ * ⚠️ TWO PROMPTS, AND THE SECOND ONE IS NOT CEREMONY. Money leaves the
+ * business here and a refund cannot be undone — Stripe has no "unrefund",
+ * and getting it back means asking the customer for their card again. The
+ * amount prompt pre-fills with the remaining balance so the common case
+ * (refund the lot) is one keystroke, and the confirm states the figure
+ * back so a typed 1060 that was meant to be 106 gets one chance to be
+ * noticed.
+ *
+ * `remaining` is what is LEFT to refund, not the order total — after a
+ * partial refund the two differ, and offering the total would be offering
+ * an amount the server will refuse.
+ */
+async function doRefund(remaining) {
+  const max = parseFloat(remaining);
+  if (!Number.isFinite(max) || max <= 0) {
+    alert('There is nothing left to refund on this order.');
+    return;
+  }
+
+  const raw = prompt(
+    'Refund this order\n\n' +
+    `Up to $${max.toFixed(2)} can be refunded.\n` +
+    'Enter the amount, or leave it as-is to refund the full remaining balance.\n\n' +
+    'This cannot be undone.',
+    max.toFixed(2)
+  );
+  if (raw === null) return;
+
+  const amount = parseFloat(String(raw).replace(/[$,\s]/g, ''));
+  if (!Number.isFinite(amount) || amount <= 0) {
+    alert('Enter a refund amount greater than zero.');
+    return;
+  }
+  if (amount > max + 0.001) {
+    alert(`That is more than the $${max.toFixed(2)} available to refund on this order.`);
+    return;
+  }
+
+  const reason = prompt('Reason for the refund (recorded on the order timeline):');
+  if (reason === null) return;
+
+  /* The figure is repeated here deliberately. The amount box was
+     pre-filled, so a distracted OK is plausible; this is the point at
+     which the number has to be read. */
+  if (!confirm(
+      `Refund $${amount.toFixed(2)} to the customer?\n\n` +
+      (amount >= max - 0.005
+        ? 'This refunds the full remaining balance of this order.\n'
+        : `$${(max - amount).toFixed(2)} of this order will remain charged.\n`) +
+      '\nThis cannot be undone.')) return;
+
+  const r = await fetch(`/admin/orders/${ORDER_ID}/refund`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amount, reason: (reason || '').trim() })
+  });
+  const d = await r.json();
+  if (d.ok) { alert(d.message); location.reload(); }
+  else alert('Could not refund: ' + d.error);
+}
+
 async function doReleaseAuth() {
   const reason = prompt(
     'Release the authorization and cancel this order?\n\n' +
@@ -1740,17 +1861,49 @@ async function receiveReturn(id) {
   const d = await r.json();
   if (d.ok) location.reload(); else alert('Error: ' + d.error);
 }
+/* ⚠️ RESOLVING A RETURN AS A REFUND NOW MOVES REAL MONEY.
+ *
+ * Until 2026-12-14 this wrote a number into the return row and emailed the
+ * customer "Full Refund of $X" without Stripe ever being called — so the
+ * record said refunded, the customer was told refunded, and the money was
+ * still in the account. The server now issues the refund BEFORE recording
+ * anything, and the confirm below exists because this stopped being a
+ * bookkeeping action and became a payment.
+ */
 async function resolveReturn(id) {
   const resolution = prompt('Resolution:\n1. full_refund\n2. partial_refund\n3. replacement\n4. denied\n\nEnter resolution:');
   if (!resolution) return;
-  const refund = ['full_refund','partial_refund'].includes(resolution) ? prompt('Refund amount ($):') : null;
+
+  const movesMoney = ['full_refund','partial_refund'].includes(resolution);
+  let refund = null;
+  if (movesMoney) {
+    refund = prompt(
+      resolution === 'full_refund'
+        ? 'Refund amount ($) — leave blank to refund the full remaining balance of the order:'
+        : 'Refund amount ($) — required for a partial refund:'
+    );
+    if (refund === null) return;
+
+    const shown = (refund || '').trim();
+    if (!confirm(
+        'This will refund ' +
+        (shown ? `$${shown}` : 'the full remaining balance') +
+        ' to the customer\'s card now.\n\n' +
+        'The money leaves the business immediately and the refund cannot be\n' +
+        'undone. Continue?')) return;
+  }
+
   const r = await fetch(`/admin/returns/${id}/resolve`, {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ resolution, refund_amount: refund })
   });
   const d = await r.json();
-  if (d.ok) { alert('Return resolved. Customer notified.'); location.reload(); }
-  else alert('Error: ' + d.error);
+  if (d.ok) {
+    alert(d.refundId
+      ? `Refunded $${Number(d.amount).toFixed(2)}. Return resolved and customer notified.`
+      : 'Return resolved. Customer notified.');
+    location.reload();
+  } else alert('Error: ' + d.error);
 }
 
 /* ── Delete this order ────────────────────────────────────────────────
@@ -1851,6 +2004,7 @@ document.querySelectorAll('.modal-overlay').forEach(m => m.addEventListener('cli
 Object.assign(window.BVO_ACTIONS, {
   capture:            ()         => doCapture(),
   releaseAuth:        ()         => doReleaseAuth(),
+  refundPayment:      (el, a1)   => doRefund(a1),
   showConfirmPoModal: ()         => showConfirmPoModal(),
   saveVendorConfirm:  ()         => saveVendorConfirm(),
   addNote:            ()         => addNote(),
