@@ -128,6 +128,49 @@ for (const rel of SOURCES) {
   }
 }
 
+// ── 3b. phrases that are FALSE may never appear, covered or not ────────────
+// ⚠️ SEPARATE LOOP ON PURPOSE. §3 above asks "is this phrase registered?" and
+// passes once a claim covers it. That is the wrong question for a superlative
+// the sourced data contradicts: no register entry can make "longest warranty
+// in the industry" true while Signature Hardware matches our 25 years and CNC
+// Cabinetry beats it. So this fails on PRESENCE, with no escape hatch.
+//
+// Found 2026-12-13: warrantyComparison.FORBIDDEN_SUPERLATIVES had no consumer
+// anywhere in the repo. The research identified the dangerous phrases and
+// then nothing checked for them.
+ok(Array.isArray(reg.NEVER_PUBLISHABLE) && reg.NEVER_PUBLISHABLE.length > 0,
+   'NEVER_PUBLISHABLE is a non-empty array',
+   'the false-superlative ban has lost its list');
+
+// It must be the SAME list as the evidence file's, not a copy that can drift.
+{
+  const wc = require(path.join(ROOT, 'src/config/warrantyComparison'));
+  ok(reg.NEVER_PUBLISHABLE === wc.FORBIDDEN_SUPERLATIVES,
+     'the ban list is the one next to the sourced data, not a second copy',
+     'claims.js has started maintaining its own copy — it will drift from the '
+     + 'competitor rows the phrases are derived from');
+  // And the data must still justify the ban. If every competitor fell behind
+  // JMV, "longest" would become arguable and this list would need revisiting
+  // rather than silently continuing to forbid a true statement.
+  ok(wc.anyMatchesOrBeatsUs(),
+     'the sourced rows still show a competitor matching or beating us',
+     'no competitor now matches 25 years — re-check the sources before '
+     + 'leaving these phrases banned');
+}
+
+for (const rel of SOURCES) {
+  const abs = path.isAbsolute(rel) ? rel : path.join(ROOT, rel);
+  if (!fs.existsSync(abs)) continue;
+  const body = stripComments(fs.readFileSync(abs, 'utf8')).toLowerCase();
+  for (const phrase of reg.NEVER_PUBLISHABLE) {
+    ok(!body.includes(phrase),
+       `false superlative "${phrase}" is absent from `
+       + path.relative(ROOT, abs),
+       'the sourced warranty rows contradict this phrase — it cannot be '
+       + 'substantiated, only removed');
+  }
+}
+
 // a phrase that is NOT in any source must not be reported — guards against a
 // gate that cries wolf on every phrase in the list.
 ok(!reg.GUARDED_PHRASES.includes('__never_appears__'),

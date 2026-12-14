@@ -126,9 +126,36 @@ const CLAIMS = [
 ];
 
 /* ── Claims that may NEVER be published without an entry above ──────────────
- * Phrases the gate hunts for across templates, settings defaults and the
- * pages table. Finding one is not automatically a failure — it is a failure
- * when no CLAIMS entry with status 'substantiated' covers it. */
+ * Phrases the gate hunts for across templates and settings defaults. Finding
+ * one is not automatically a failure — it is a failure when no CLAIMS entry
+ * covers it.
+ *
+ * ⚠️ NOT THE `pages` TABLE, THOUGH THIS COMMENT USED TO SAY SO. The policy
+ * copy that carries the most legal weight — shipping-policy, returns-policy —
+ * lives in the database, and the gate reads files. It cannot see those rows
+ * without DB_PASS, so a phrase pasted straight into a policy page through the
+ * admin editor is NOT caught here. Corrected 2026-12-13; the claim was
+ * untrue when written. Until a DB-aware check exists, the `surfaces` field on
+ * each claim is the only record of what is published where, and it is
+ * maintained by hand. */
+/* ── Phrases that are FALSE, not merely unreceipted ────────────────────────
+ * ⚠️ A DIFFERENT RULE FROM GUARDED_PHRASES, AND THE DIFFERENCE IS THE POINT.
+ * A guarded phrase is allowed once a substantiated claim covers it — the
+ * register is how you earn the right to say it. These cannot be earned,
+ * because the sourced data says they are untrue: Signature Hardware matches
+ * JMV's 25 years and CNC Cabinetry beats it with a limited lifetime term.
+ * No receipt can make "longest in the industry" accurate.
+ *
+ * ⚠️ IMPORTED, NOT RETYPED. The list lives next to the evidence in
+ * warrantyComparison.js, where each competitor row carries the URL it was
+ * read from. Copying the phrases here would be a second definition that
+ * drifts the first time a term is re-checked — the saleRule.js problem in a
+ * new place. The ban follows from the data, so it is sourced from the data.
+ *
+ * Added 2026-12-13 after finding that FORBIDDEN_SUPERLATIVES had no consumer
+ * at all: the research named the dangerous phrases and nothing enforced them. */
+const NEVER_PUBLISHABLE = require('./warrantyComparison').FORBIDDEN_SUPERLATIVES;
+
 const GUARDED_PHRASES = [
   'white glove',
   'white-glove',
@@ -157,4 +184,6 @@ function unreceipted() {
   return CLAIMS.filter(c => c.status === 'owner_stated');
 }
 
-module.exports = { CLAIMS, GUARDED_PHRASES, byId, blocking, unreceipted };
+module.exports = {
+  CLAIMS, GUARDED_PHRASES, NEVER_PUBLISHABLE, byId, blocking, unreceipted,
+};

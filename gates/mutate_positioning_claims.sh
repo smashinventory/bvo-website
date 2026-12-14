@@ -23,10 +23,14 @@ RED=$'\033[31m'; GRN=$'\033[32m'; YEL=$'\033[33m'; OFF=$'\033[0m'
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/src/config" "$TMP/gates"
-ln -s "$ROOT/views"                    "$TMP/views"
+# ⚠️ COPIED, NOT SYMLINKED. The superlative checks below plant a phrase in a
+# template to prove the gate catches it. With a symlink that write lands in
+# the real repo. The other two stay symlinks: nothing mutates them.
+cp -R "$ROOT/views"                    "$TMP/views"
 ln -s "$ROOT/src/services"             "$TMP/src/services"
 cp "$ROOT/gates/gate_positioning_claims.js" "$TMP/gates/"
 cp "$ROOT/src/config/claims.js"             "$TMP/src/config/"
+cp "$ROOT/src/config/warrantyComparison.js" "$TMP/src/config/"
 
 FIX="$TMP/src/config/claims.js"
 GATE="$TMP/gates/gate_positioning_claims.js"
@@ -52,6 +56,24 @@ echo "${GRN}baseline GREEN${OFF}  (fixture register, real blockers neutralised)"
 echo
 
 PASS=0; BROKE=0
+
+# mutate_view <label> <shell-command-using-$V> <expect>
+# $V is a template INSIDE the temp copy. Restores it afterwards.
+VIEW_REL="pages/product.ejs"
+mutate_view() {
+  local label="$1" cmd="$2" expect="$3"
+  local V="$TMP/views/$VIEW_REL"
+  cp "$V" "$TMP/clean_view.ejs"
+  eval "$cmd"
+  node "$GATE" >/dev/null 2>&1; local rc=$?
+  local got; [ $rc -ne 0 ] && got=RED || got=GREEN
+  if [ "$got" = "$expect" ]; then
+    PASS=$((PASS+1)); printf '  %sok%s     %-46s -> %s\n' "$GRN" "$OFF" "$label" "$got"
+  else
+    BROKE=$((BROKE+1)); printf '  %sBROKEN%s %-46s -> got %s, want %s\n' "$RED" "$OFF" "$label" "$got" "$expect"
+  fi
+  cp "$TMP/clean_view.ejs" "$V"
+}
 mutate() { # label  python-expr-file  expect
   local label="$1" expect="$3"
   python3 - "$FIX" <<PY
@@ -103,5 +125,48 @@ if [ $BROKE -gt 0 ]; then
   echo "A gate that cannot fail is decoration. Fix it before trusting a green run."
   exit 1
 fi
+# ── the false-superlative ban (added 2026-12-13) ────────────────────────────
+# ⚠️ These exist because FORBIDDEN_SUPERLATIVES sat in warrantyComparison.js
+# with NO CONSUMER ANYWHERE. The research named the phrases that the sourced
+# competitor rows contradict, and nothing checked for them. Passing is not
+# evidence; going RED on a planted phrase is.
+echo
+echo "false-superlative ban:"
+
+mutate_view 'a banned superlative shipped in a template' \
+  'printf "%s\n" "<p>The longest warranty in the industry.</p>" >> "$V"' RED
+
+mutate_view 'another banned phrase, different wording' \
+  'printf "%s\n" "<p>Our industry-leading warranty covers you.</p>" >> "$V"' RED
+
+# The ban must not fire on prose that explains the rule — tripping on the
+# documentation is how a gate teaches people to ignore it.
+mutate_view 'the same phrase inside an EJS comment' \
+  'printf "%s\n" "<%# never write: longest warranty in the industry %>" >> "$V"' GREEN
+
+mutate_view 'the same phrase inside an HTML comment' \
+  'printf "%s\n" "<!-- do not claim industry-leading warranty here -->" >> "$V"' GREEN
+
+# One list, not two. If claims.js starts keeping its own copy it will drift
+# from the competitor rows the phrases are derived from.
+mutate "ban list copied instead of imported" \
+  "s = s.replace(\"const NEVER_PUBLISHABLE = require('./warrantyComparison').FORBIDDEN_SUPERLATIVES;\", \"const NEVER_PUBLISHABLE = ['longest warranty'];\")" \
+  RED
+
+mutate "ban list emptied" \
+  "s = s.replace(\"const NEVER_PUBLISHABLE = require('./warrantyComparison').FORBIDDEN_SUPERLATIVES;\", 'const NEVER_PUBLISHABLE = [];')" \
+  RED
+
 echo "${GRN}all $PASS mutations behaved correctly.${OFF}"
-echo "${YEL}note${OFF}  the real register is RED on purpose — see its two blocking entries."
+# ⚠️ This line used to read "the real register is RED on purpose — see its two
+# blocking entries." That stopped being true: blocking() now returns 0 and the
+# real gate runs GREEN. A standing note asserting a failure that no longer
+# exists sends the next reader hunting for it. Corrected 2026-12-13 — and the
+# count is computed, not typed, so it cannot go stale again.
+_owner_stated=$(node -e 'process.stdout.write(String(require("./src/config/claims").unreceipted().length))')
+_blocking=$(node -e 'process.stdout.write(String(require("./src/config/claims").blocking().length))')
+echo "${YEL}note${OFF}  the real register: ${_blocking} blocking, ${_owner_stated} on the owner's word alone."
+if [ "$_blocking" != "0" ]; then
+  echo "        ^ blocking entries make the REAL gate red. That is the register"
+  echo "          doing its job, not a harness failure."
+fi
