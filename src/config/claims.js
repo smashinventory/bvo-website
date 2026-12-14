@@ -110,6 +110,31 @@ const CLAIMS = [
         + 'published timeframe. Fix is wording, not policy: say "30 days from '
         + 'order date" on the trust band, or move the window to delivery date.',
   },
+  // ── Order acceptance ──────────────────────────────────────────────────────
+  {
+    id: 'acceptance.resale_refusal_is_retail_channel_only',
+    text: 'We may decline an order placed for resale through another retail '
+        + 'channel. Designers, builders and contractors buying for their own '
+        + 'residential projects or clients are welcome, and Trade Program '
+        + 'accounts are expected to order in project quantities.',
+    surfaces: ['pages:shipping-policy'],
+    status: 'substantiated',
+    receipt: 'Owner decision 2026-12-14 (OPEN_ITEMS #372): the refusal right '
+           + 'targets retailers reselling our SKUs, not trade buyers. Published '
+           + 'by migrations/2026-12-14_shipping_policy_resale_clause_RUNME.sql, '
+           + 'run against the live `pages` row the same day; backup table '
+           + 'pages_backup_20261214 holds the prior text and the migration file '
+           + 'carries the rollback. Verified on the rendered page, not the DB '
+           + 'echo. The second sentence is what keeps it consistent with the '
+           + 'Trade Program, which invites exactly the buyers the old wording '
+           + 'caught.',
+    note: 'The same edit retired "unusual quantities" from this sentence. That '
+        + 'phrase was not scoped to resale and would have caught a contractor '
+        + 'ordering eight vanities — the customer the Trade Program recruits. '
+        + 'Retiring it was not requested; it was flagged to the owner and '
+        + 'approved before the migration ran.',
+  },
+
   {
     id: 'returns.satisfaction_guaranteed',
     text: 'Satisfaction Guaranteed.',
