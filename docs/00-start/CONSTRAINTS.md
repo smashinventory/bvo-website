@@ -297,3 +297,39 @@ something in `src/` starts requiring `glob` directly.
 
 ---
 
+
+### 27. ⚠️ Mutation harnesses run on macOS — BSD sed, and it fails SILENTLY
+
+Every `gates/mutate_*.sh` is developed in a Linux sandbox (GNU coreutils)
+and run on the owner's MacBook (BSD). Four separate failures in two days,
+2026-12-13/14, all the same shape: a construct that works in testing and
+does something else, or nothing, on the machine that matters.
+
+| Construct | GNU | BSD / macOS |
+|---|---|---|
+| `\b` `\w` `\s` `\+` `\?` `\|` in a sed pattern | works | **matches nothing, no error** |
+| `sed -i` | takes no arg | needs `sed -i ''` |
+| `sed 'ADDR i\text'` | one line | needs a literal newline |
+| `\n` in a sed *replacement* | newline | literal `n` |
+| `{...}` address blocks | works | different parsing |
+| `timeout` | present | absent (`gtimeout` if brew coreutils) |
+| `md5sum` | present | `md5 -q` |
+
+**`\b` is the dangerous one** because it fails quietly. On 2026-12-14 a
+must-stay-GREEN rename mutator ran three expressions, one with `\b` and
+two without. On BSD the two without matched and the one with did not, so
+the variable's USES were renamed and its DECLARATION was not —
+`ReferenceError: basePrice is not defined`, the gate crashed, a crash
+reads as RED, and the harness reported FALSE ALARM against a gate that was
+entirely correct. The push script then refused to commit. Twenty minutes
+to diagnose, and the gate was never the problem.
+
+**The rule:** in a harness, `sed` is for plain literal substitutions only.
+Anything with a character class, a word boundary, a quantifier or an
+insertion goes through `perl -0pi -e`, which behaves identically on both
+platforms. `hashf()` and `sedi()` in the existing harnesses show the
+branching pattern for the commands that have no single portable spelling.
+
+**And keep the must-stay-GREEN cases.** This was caught by one — a
+harmless edit that the gate should ignore. Without it the broken mutator
+would have sat there looking like a passing suite.

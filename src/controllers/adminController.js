@@ -11,6 +11,7 @@ const themeSettings  = require('../services/themeSettings');
 const rflposSync     = require('../services/rflposSync');
 const syncSettings   = require('../services/syncSettings');
 const { normalize: normalizeColor } = require('../config/colorFamilies');
+const saleDiscount   = require('../config/saleDiscount');
 /* (model, brand) identity — see src/utils/modelKey.js */
 const { modelKey }   = require('../utils/modelKey');
 /* Shared search-box behaviour — see src/utils/searchQuery.js */
@@ -1644,6 +1645,56 @@ function _extractProductFields(body) {
        checkbox sends no key at all, so a missing key must mean 0 and a
        present one must mean 1 whatever the value string is. */
     is_deal:           body.is_deal      ? 1 : 0,
+    /* ── True per-SKU sale (MegaSale) ──────────────────────────────────
+       The WRITE half of the allow-list. saleDiscount.ALLOWED_TYPES is the
+       read half, and gate_sale_discount holds the two to each other, so
+       neither can drift into accepting a value the other refuses.
+
+       ⚠️ THIS IS THE ENUM GUARD, AND IT IS THE REASON THE COLUMN IS A
+       VARCHAR. MySQL in non-strict mode writes an EMPTY STRING for an
+       out-of-range ENUM instead of failing — the defect behind
+       orders.ship_address_type and the ENUM notes in OPEN_ITEMS. An ENUM
+       would have written '' here just as silently; the only real
+       protection is refusing the value before the query. Anything not in
+       the allow-list becomes NULL, which reads as "not on sale" rather
+       than as a markdown of unknown size.
+
+       The whole block clears together: with no type there is no sale, so
+       leaving a stale value or window behind would be a rule half-deleted,
+       and half a rule is the thing that resolves differently on two
+       surfaces. */
+    ...(() => {
+      const t = saleDiscount.ALLOWED_TYPES.has(body.sale_discount_type)
+                  ? body.sale_discount_type : null;
+      const v = num(body.sale_discount_value);
+      /* ⚠️ A POSITIVE VALUE IS REQUIRED FOR THE TYPE TO SURVIVE. A type
+         with a blank or zero value is not a sale, and keeping the type
+         would put a row on the Deals page (ACTIVE_SALE_SQL filters on
+         value > 0, so it would not — but the product edit form would show
+         a sale that does not exist, which is how an owner concludes the
+         feature is broken). Both halves or neither. */
+      const live = t !== null && v !== null && v > 0;
+      if (!live) {
+        return {
+          sale_discount_type: null, sale_discount_value: null,
+          sale_starts_at: null, sale_ends_at: null, sale_label: null,
+        };
+      }
+      /* Clamped at the WRITE too, not only in saleDiscount.resolve. The
+         resolver's ceiling stops a bad row being charged; clamping here
+         stops the bad row existing, so the admin sees what will actually
+         apply instead of typing 90 and being quietly charged 60. */
+      const capped = (t === saleDiscount.TYPES.PERCENT)
+        ? Math.min(v, saleDiscount.MAX_SALE_PCT)
+        : v;
+      return {
+        sale_discount_type:  t,
+        sale_discount_value: capped,
+        sale_starts_at:      (body.sale_starts_at || '').trim() || null,
+        sale_ends_at:        (body.sale_ends_at   || '').trim() || null,
+        sale_label:          (body.sale_label     || '').trim().slice(0, 40) || null,
+      };
+    })(),
     sort_order:        int(body.sort_order) ?? 0,
     // ── Video
     video_url:         (body.video_url         || '').trim() || null,

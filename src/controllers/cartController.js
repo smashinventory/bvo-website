@@ -8,6 +8,7 @@ const { bvoPool } = require('../config/database');
 const pricing = require('../utils/cartPricing');
 const tierService = require('../services/tierService');
 const SAMPLE  = require('../config/sampleOffer');
+const saleDiscount = require('../config/saleDiscount');
 const SampleRedemption = require('../models/SampleRedemption');
 /* First-party behaviour events. Recorded here rather than from the browser
    because an ad-blocker cannot drop a server-side insert, and because this
@@ -150,7 +151,7 @@ exports.add = async (req, res) => {
   }
 
   // ── Fetch authoritative price from DB — never trust client-supplied prices ──
-  let pricef, comparePricef, isSample, dbImage;
+  let pricef, comparePricef, isSample, dbImage, saleFields;
   try {
     const [rows] = await bvoPool.query(
       /* category_id joins the same authoritative row the price comes from.
@@ -169,7 +170,16 @@ exports.add = async (req, res) => {
          was never there, coerced into a plausible-looking empty value.
          Reading it from the product row removes the whole class — a
          caller can no longer forget it, in this path or a future one. */
+      /* ⚠️ THE SALE COLUMNS COME FROM saleDiscount.COLUMNS, NOT A HAND-
+         WRITTEN LIST. Selecting four of the five would give the cart item
+         a silently-undefined window — `undefined` reads as "no bound" in
+         saleDiscount.isWindowOpen, so a forgotten sale_ends_at would make
+         an expired sale eternal. That is the undefined-column family that
+         produced the blank cart tiles two comments above; taking the list
+         from the module removes the chance to get it wrong here or in any
+         future query. */
       `SELECT p.price, p.compare_price, p.category_id,
+              ${saleDiscount.COLUMNS.map(c => `p.${c}`).join(', ')},
               COALESCE(p.primary_image_url, pi.url) AS primary_image
          FROM products p
          LEFT JOIN product_images pi
@@ -188,6 +198,19 @@ exports.add = async (req, res) => {
        names outside category 10, and a name test would hand out free
        vanities. Never from req.body: the client would simply claim it. */
     isSample = Number(rows[0].category_id) === SAMPLE.CATEGORY_ID;
+    /* ⚠️ THE RULE, NOT A RESOLVED PERCENT. fieldsFrom copies the four
+       columns verbatim so cartPricing re-evaluates the WINDOW on every
+       render — a sale that ends overnight stops discounting a cart that
+       has been open since yesterday, with no re-add required. Storing a
+       resolved number here would freeze the markdown into the session, and
+       the session is what gets charged (checkoutController prices
+       cart.items, and its drift check compares the session against the
+       stored order — neither re-reads the catalogue).
+
+       It carries all five fields including sale_label, so the MegaSale
+       badge on the cart page comes from the same row as the price rather
+       than from a second lookup that could disagree with it. */
+    saleFields = saleDiscount.fieldsFrom(rows[0]);
     /* Client value kept only as a fallback, so no path that works today can
        regress if a product genuinely has no image row. The DB wins. */
     dbImage  = rows[0].primary_image || null;
@@ -257,6 +280,13 @@ exports.add = async (req, res) => {
        into/out of category 10, must not keep a stale answer to "is this
        free?". */
     existing.is_sample       = isSample;
+    /* Refreshed with the price, and this is the ONLY thing that heals a
+       stale sale VALUE. The window self-heals on every render, but an
+       admin who corrects a typo'd 50% to 5% does not reach carts already
+       in flight until the line is touched. Object.assign rather than a
+       field-by-field copy so a future column added to saleDiscount.COLUMNS
+       cannot be forgotten here — the omission would be silent. */
+    Object.assign(existing, saleFields);
     /* SELF-HEALS A BLANK TILE. Carts already in flight hold items saved
        with image:null from the saved-bundles path. Refreshing on re-add
        repairs those lines instead of leaving a customer looking at a gap
@@ -280,6 +310,11 @@ exports.add = async (req, res) => {
       compare_price:       comparePricef,             // MSRP (0 = not set)
       bundle_discount_pct: bundleDiscPct,
       bundle_id:           bundle_id || null,         // groups items from the same bundle
+      /* The sale RULE, spread from the DB row — see the comment at the
+         query. Never from req.body: a client-supplied markdown would be a
+         client-supplied price, which is the one thing this handler exists
+         to refuse. */
+      ...saleFields,
     });
   }
 

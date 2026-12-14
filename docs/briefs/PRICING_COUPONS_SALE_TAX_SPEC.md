@@ -111,15 +111,32 @@ Also required: a floor. `amount` must not exceed `price`, and `percent` must be
 | Combination | Rule | Decided |
 |---|---|---|
 | Sale × Tier (Platinum/trade) | **Better of the two** (`max`) | ✅ owner |
-| Sale × Bundle | **Better of the two** (`max`) — consistent with existing bundle×tier | ❓ assumed, confirm |
+| Sale × Bundle | **Better of the two** (`max`) — consistent with existing bundle×tier | ✅ owner 2026-12-14 |
 | Bundle × Tier | Better of the two (`max`) | existing behaviour |
 | Coupon × Sale item | **No stack** — sale lines excluded from coupon | ✅ owner |
 | Coupon × Bundle | **Stacks** | ✅ owner |
-| Coupon × Tier | ❓ **not yet decided** | ❓ |
+| Coupon × Tier | **Better of the two** (`max`) | ✅ owner 2026-12-14 |
 | Coupon × free samples | Samples are a credit, not a discount — unaffected | proposed |
 
-❓ Two gaps above. Coupon × Tier especially: a Platinum member with a coupon is
-the likeliest real-world combination and the rule is currently undefined.
+All four line-level discounts now resolve the same way: **one discount per line,
+always the largest.** Sale, bundle and tier go into a single `max()`; a coupon on
+a non-sale line is compared against whatever tier would have given and the better
+one wins. There is one rule on the site, not four, which is the whole reason the
+existing `cartPricing.js:116` precedent was worth following rather than
+overriding.
+
+⚠️ **Coupon × Tier is `max()`, not a stack, and that has a consequence worth
+stating.** A Platinum member holding a 10% code gets nothing from it, because
+their tier already gives them 10%. That is the correct outcome under this rule
+and it will generate support questions. The checkout must therefore say *why*
+a code produced no change — "your Trade pricing already saves you more than this
+code" — rather than silently applying $0 or, worse, rejecting the code as
+invalid. Spelled out here so the message gets built in workstream 3, not
+discovered in a ticket.
+
+The one combination that still stacks is **coupon × bundle**, by owner decision.
+That is deliberate and it is the only multiplication of discounts in the model,
+so the floor check in §2.1 matters most there.
 
 ### 2.3 Order of operations ✅
 
@@ -161,22 +178,46 @@ silent and would wipe every active sale overnight.
 
 ## 4. Workstream 2 — sale page onto real markdowns
 
-Today's admission rule mixes a real signal (`is_deal`) with a fake one (the
-MSRP−MAP gap ≥ 37.5%). Proposed:
+Today's admission rule mixes a real signal (`is_deal`) with a different one (the
+MSRP−MAP gap ≥ 37.5%).
+
+✅ **Owner decision 2026-12-14: keep both, and label the difference.** The
+admission rule gains a third clause rather than losing one:
 
 ```
-p.is_active = 1 AND ( active sale rule today
-                      OR p.is_deal = 1 )
+p.is_active = 1 AND ( active sale rule today          ← new, a real markdown
+                      OR p.is_deal = 1                ← existing hand-pick
+                      OR (compare_price − price)/compare_price >= ?  ← kept
+                    )
 ```
 
-…dropping the percentage-gap clause, so `/collections/sale` means "genuinely
-marked down" rather than "has a wide MAP gap".
+A SKU carrying an active sale rule renders a **MegaSale badge**; a SKU admitted
+only by the gap or the hand-pick renders the existing savings treatment. Both
+kinds appear on the page together.
 
-❓ **This changes what is on the page, possibly to very little at first.** The
-page currently populates off the 37.5% rule; if few SKUs get a sale rule on day
-one, the page empties. Options: keep the gap clause behind a Theme Editor
-toggle, or stage the cutover. Needs a decision, and the Deals page has SEO
-history (task #365, #366) so an empty page is not free.
+**Why this is the better answer than dropping the clause.** The honesty problem
+was never that the page listed wide-gap items — a $400 saving off MSRP is real
+money to the customer either way. It was that the page gave the customer no way
+to tell a markdown from a standing margin gap. A label fixes exactly that, and
+costs nothing, whereas dropping the clause fixes it by deleting inventory from a
+URL with indexed history (#365, #366) and risks an empty page on day one. The
+label is the smaller change and the larger improvement.
+
+⚠️ **The badge must key off the sale rule, not off `is_deal`.** `is_deal` is a
+hand-pick that admits without discounting; if the MegaSale badge were wired to
+it, the page would promise a markdown on items that have none — the precise
+dishonesty this decision was meant to remove. The gate must EXECUTE the badge
+resolution against a product with `is_deal = 1` and no sale rule and assert the
+badge is absent (Rule 14).
+
+⚠️ **Sort order.** Mixing two populations means the sale rules can be buried
+under wide-gap items if the page sorts by savings alone. The existing order was
+settled 2026-10-24 (savings-first, `COALESCE`, `p.id DESC` last) and
+`gate_deals_banners.js` pins it — a prior version of that gate was found
+enforcing a *superseded* owner decision, so changing the sort here means
+repointing the gate deliberately, not quietly. Whether MegaSale items should
+float to the top is NOT decided; raise it when the page has real sale rules on
+it and the ordering can be judged against something real rather than guessed.
 
 ---
 
@@ -269,14 +310,24 @@ mutation harness proving every check goes RED when its property is removed.
 
 ---
 
-## 8. Decisions still open
+## 8. Decisions
 
-| ❓ | Blocks |
+### Closed 2026-12-14 ✅
+
+| Decision | Outcome |
 |---|---|
-| Coupon × Tier stacking rule | Workstream 3 |
-| Sale × Bundle — confirm `max()` | Workstream 1 |
-| Sale page: drop the 37.5% gap clause, or keep it behind a toggle? | Workstream 2 |
-| Stripe Tax behaviour with manual capture (3 questions, §6) | Workstream 4 |
+| Coupon × Tier | Better of the two (`max`), not a stack — §2.2 |
+| Sale × Bundle | Better of the two (`max`) — §2.2 |
+| Sale page composition | Keep the 37.5% gap clause; add sale rules alongside it; a **MegaSale label** distinguishes a real markdown — §4 |
+
+Workstreams 1, 2 and 3 are unblocked. 1 is approved to build.
+
+### Still open ❓
+
+| ❓ | Blocks | Why it is not a guess to be made |
+|---|---|---|
+| Stripe Tax behaviour under manual capture (3 questions, §6) | Workstream 4 only | Every PaymentIntent here is `capture_method: 'manual'`. Searching found Stripe Tax pricing and **nothing** on how it behaves when capture is deferred — whether tax is calculated at authorization or at capture, which figure the Tax dashboard reports for an authorized-but-uncaptured order, and what happens to the tax record when an auth expires uncaptured. An answer assuming automatic capture would be wrong in the one way that costs money, so this needs Stripe's own documentation, not a blog. |
+| MegaSale sort position on `/collections/sale` | Nothing — deferred on purpose | Raise once the page carries real sale rules; §4 explains why guessing now is worse than deciding later. |
 
 ---
 

@@ -41,6 +41,7 @@
  */
 
 const SAMPLE = require('../config/sampleOffer');
+const saleDiscount = require('../config/saleDiscount');
 
 /* Cents, not floats, for anything that becomes a charge. 16.49 * 100 is
    1648.9999999999998 in IEEE 754; Math.round rather than truncation,
@@ -82,6 +83,38 @@ function bundleDiscountPct(item) {
 }
 
 /**
+ * The true per-SKU sale markdown, as a percent.
+ *
+ * Delegated to config/saleDiscount, which owns the rule in BOTH languages
+ * this codebase expresses it in — JS here, SQL on the Deals page. Resolving
+ * it inline would have been the second definition that file exists to
+ * prevent.
+ *
+ * ⚠️ THE CART ITEM CARRIES THE RULE, NOT A RESOLVED PERCENT, AND THAT IS
+ * DELIBERATE. cartController.add copies the four sale columns onto the
+ * item the way it copies is_sample. Resolving at ADD time and storing a
+ * number would freeze the markdown into the session: a sale that ended at
+ * midnight would keep discounting a cart that had been sitting open since
+ * the evening, and `price` is what gets charged from the session (see
+ * checkoutController.createSession — the drift check compares the session
+ * against the stored order, and neither consults the catalogue). Carrying
+ * the rule means the WINDOW is re-evaluated on every render and every
+ * pricing call, so an expiry heals itself.
+ *
+ * ⚠️ WHAT IT DOES NOT HEAL: an admin who EDITS the value. A cart holding a
+ * typo'd 50% rule still prices at 50% — clamped to MAX_SALE_PCT — until
+ * the line is re-added. That is the same staleness `price` itself has
+ * always had here, and the same business answer applies (honour what the
+ * customer was shown), but a markdown makes it sharper because the error
+ * is larger and the session lives for weeks. MAX_SALE_PCT is the ceiling
+ * on how bad that can get; write-time validation in adminController is
+ * what should stop it happening at all.
+ */
+function saleDiscountPct(item, now) {
+  return saleDiscount.resolve(item, num(item && item.price), now);
+}
+
+/**
  * The percentage actually applied to a line.
  *
  * ⚠️ REPLACE, NEVER STACK — owner 2026-10-20, TRADE_PROGRAM_SPEC §5:
@@ -91,13 +124,27 @@ function bundleDiscountPct(item) {
  * would be 32% off a James Martin SKU that already sits at MAP, which
  * comes straight off the bone.
  *
+ * ⚠️ SALE JOINED THE SAME MAX, owner 2026-12-14. Sale × tier and
+ * sale × bundle are both "better of the two", confirmed rather than
+ * assumed, so a true markdown is a third term in this one comparison
+ * rather than a second discount applied after it. A MegaSale item at 20%
+ * inside a 15% bundle is 20% off, not 32%.
+ *
+ * Adding it HERE rather than in unitPrice is what makes that true of all
+ * three readers at once — the cart page, the stored order and the Stripe
+ * line items — which is the whole reason this file exists.
+ *
  * @param {object} item
  * @param {number} tierPct  0 unless the CALLER resolved a tier. Never
  *                          inferred here: this module is pure and the tier
  *                          is a database question.
+ * @param {Date|number} [now]  injectable clock, for the sale window. The
+ *                          gate pins behaviour at fixed instants with it
+ *                          rather than matching the rule's text (Rule 14).
  */
-function effectiveDiscountPct(item, tierPct) {
+function effectiveDiscountPct(item, tierPct, now) {
   const bundle = bundleDiscountPct(item);
+  const sale   = saleDiscountPct(item, now);
   /* ⚠️ typeof === 'number', NOT Number(tierPct), AND THAT IS A SECURITY
      DECISION RATHER THAN A STYLE ONE.
      Coercing would accept the STRING '20' — and strings are what arrive
@@ -112,7 +159,7 @@ function effectiveDiscountPct(item, tierPct) {
      stance the sample promotion takes two functions down. */
   const t = (typeof tierPct === 'number' && Number.isFinite(tierPct)
              && tierPct > 0 && tierPct <= 100) ? tierPct : 0;
-  return Math.max(bundle, t);
+  return Math.max(bundle, t, sale);
 }
 
 /**
@@ -123,8 +170,8 @@ function effectiveDiscountPct(item, tierPct) {
  * The second argument is OPTIONAL and defaults to no tier, so every
  * existing caller keeps its exact previous behaviour.
  */
-function unitPrice(item, tierPct) {
-  return num(item && item.price) * (1 - effectiveDiscountPct(item, tierPct) / 100);
+function unitPrice(item, tierPct, now) {
+  return num(item && item.price) * (1 - effectiveDiscountPct(item, tierPct, now) / 100);
 }
 
 /**
@@ -166,7 +213,7 @@ function isSample(item) {
  * @param {boolean} eligible  false once this email/address has redeemed
  * @returns {{freeByIndex: Map<number,number>, freeUnits: number, discount: number}}
  */
-function sampleFreebie(items, eligible) {
+function sampleFreebie(items, eligible, now) {
   const empty = { freeByIndex: new Map(), freeUnits: 0, discount: 0 };
   if (!eligible || !Array.isArray(items)) return empty;
 
@@ -176,7 +223,12 @@ function sampleFreebie(items, eligible) {
   const units = [];
   items.forEach((it, idx) => {
     if (!isSample(it)) return;
-    const u = unitPrice(it);
+    /* ⚠️ NO TIER, BUT THE SALE WINDOW IS RESPECTED. The tier is omitted
+       deliberately — which samples are free must not depend on a trade
+       rate — but `now` is threaded through so a sample on a lapsed sale is
+       ranked at its real price. Omitting it would have ranked units by a
+       markdown that no longer applies and handed out the wrong two. */
+    const u = unitPrice(it, undefined, now);
     for (let n = 0; n < qtyOf(it); n += 1) units.push({ idx, price: u });
   });
   if (!units.length) return empty;
@@ -226,7 +278,12 @@ function priceCart(items, opts) {
   const list = Array.isArray(items) ? items : [];
   const eligible = !!(opts && opts.sampleEligible);
   const tPct = (opts && opts.tierPct) || 0;
-  const { freeByIndex, freeUnits, discount } = sampleFreebie(list, eligible);
+  /* The clock, resolved ONCE per cart and passed down. Resolving it per
+     line would let a cart straddle a sale's end instant and price two
+     identical lines differently — rare, but the kind of thing that shows
+     up as an unreproducible penny and takes a day to find. */
+  const now  = (opts && opts.now) || Date.now();
+  const { freeByIndex, freeUnits, discount } = sampleFreebie(list, eligible, now);
 
   /* What full price would have been, so the saving can be SHOWN. A
      discount the customer cannot see is a discount that generates a
@@ -238,8 +295,19 @@ function priceCart(items, opts) {
 
   const lines = list.map((it, idx) => {
     const qty  = qtyOf(it);
-    const unit = unitPrice(it, tPct);
-    const listUnit = unitPrice(it, 0);
+    const unit = unitPrice(it, tPct, now);
+    /* ⚠️ "LIST" HERE MEANS BEFORE TIER, AND IT NOW INCLUDES THE SALE.
+       That keeps tierDiscount meaning exactly what it has always meant —
+       what the TIER added on top of everything else — rather than
+       quietly reclassifying a markdown as a membership benefit.
+
+       The consequence is visible and correct: when a 20% sale beats a
+       10% tier, this equals `unit`, tierDiscount is 0, and the cart shows
+       the member no tier saving. That is the true answer (the sale is
+       already better than their rate) and it is the same fact workstream
+       3 has to explain in words when a coupon loses to a tier. */
+    const listUnit = unitPrice(it, 0, now);
+    const salePct  = saleDiscountPct(it, now);
     const freeQty = Math.min(qty, freeByIndex.get(idx) || 0);
     const paidQty = qty - freeQty;
     const lineCents = toCents(unit) * paidQty;
@@ -256,7 +324,13 @@ function priceCart(items, opts) {
       unitPrice: parseFloat(unit.toFixed(2)),
       /* The pre-tier unit, for the struck-through price on the line. */
       listUnitPrice: parseFloat(listUnit.toFixed(2)),
-      discountPct: effectiveDiscountPct(it, tPct),
+      discountPct: effectiveDiscountPct(it, tPct, now),
+      /* The sale, exposed separately so a view can render the three-point
+         block (MSRP → regular → sale) and the MegaSale badge without
+         re-deriving the rule. 0 when not on sale; the label is null when
+         not on sale, so a template cannot badge by forgetting to check. */
+      salePct:   salePct,
+      saleLabel: saleDiscount.labelFor(it, num(it && it.price), now),
       /* What this line actually adds to the bill, free units removed. */
       lineTotal: parseFloat((lineCents / 100).toFixed(2)),
       isSample: isSample(it),
@@ -291,5 +365,6 @@ module.exports = {
   /* Exported for the gate, which proves the extraction is a no-op by
      running the old formula against the new one. Not for callers. */
   effectiveDiscountPct,
+  saleDiscountPct,
   _internals: { num, qtyOf, bundleDiscountPct, sampleFreebie },
 };

@@ -599,6 +599,72 @@
                 <%= product?.is_deal ? 'checked' : '' %>>
               Show on Deals page (/collections/sale)
             </label>
+          </div>
+
+          <%# ── MegaSale: a TRUE markdown ───────────────────────────────────
+              Distinct from the checkbox above, and the distinction is the
+              whole feature. `is_deal` puts a product ON the Deals page and
+              discounts nothing. These fields actually reduce the price and
+              earn the MegaSale badge.
+
+              ⚠️ A DISCOUNT AGAINST THE CURRENT PRICE, NOT A SALE PRICE. The
+              James Martin feed overwrites `price` nightly; a typed sale
+              price would go stale the next time JMV moved theirs. "10%" or
+              "$50 off" stays correct whatever the price becomes. That was
+              the owner's reasoning (2026-12-14) and it is why there is no
+              "sale price" box here to type into.
+
+              `product?.` throughout — this same template renders the create
+              form, where `product` is undefined. %>
+          <div class="adm-form-group">
+            <h3 class="adm-section-title">MegaSale — true markdown</h3>
+            <small style="color:#777;display:block;margin-bottom:10px">
+              Leave the type blank for no sale. The discount comes off the
+              current selling price, so it stays right when James Martin
+              change theirs.
+            </small>
+
+            <label class="adm-label" for="sale_discount_type">Discount type</label>
+            <select class="adm-input" id="sale_discount_type" name="sale_discount_type">
+              <option value=""        <%= !product?.sale_discount_type ? 'selected' : '' %>>— No sale —</option>
+              <option value="percent" <%= product?.sale_discount_type === 'percent' ? 'selected' : '' %>>Percent off (%)</option>
+              <option value="amount"  <%= product?.sale_discount_type === 'amount'  ? 'selected' : '' %>>Dollar amount off ($)</option>
+            </select>
+
+            <label class="adm-label" for="sale_discount_value">Discount value</label>
+            <%# max="60" mirrors saleDiscount.MAX_SALE_PCT. The browser hint is
+                a courtesy, NOT the control: the server clamps on write and
+                saleDiscount.resolve clamps again on read, because an HTML
+                attribute stops nobody who posts the form directly. %>
+            <input class="adm-input" type="number" step="0.01" min="0" max="60"
+                   id="sale_discount_value" name="sale_discount_value"
+                   value="<%= product?.sale_discount_value ?? '' %>"
+                   placeholder="e.g. 10 for 10%, or 50 for $50 off">
+            <small style="color:#777;display:block;margin-top:4px">
+              Percentages are capped at 60%. A larger number is reduced to 60%
+              rather than rejected — if you meant it, something is wrong with
+              the price.
+            </small>
+
+            <label class="adm-label" for="sale_starts_at">Starts (optional)</label>
+            <input class="adm-input" type="datetime-local" id="sale_starts_at" name="sale_starts_at"
+                   value="<%= product?.sale_starts_at ? String(product.sale_starts_at).slice(0,16).replace(' ','T') : '' %>">
+
+            <label class="adm-label" for="sale_ends_at">Valid through (optional)</label>
+            <input class="adm-input" type="datetime-local" id="sale_ends_at" name="sale_ends_at"
+                   value="<%= product?.sale_ends_at ? String(product.sale_ends_at).slice(0,16).replace(' ','T') : '' %>">
+            <small style="color:#777;display:block;margin-top:4px">
+              Leave blank to run until you turn it off. An end date stops the
+              discount automatically — including in carts already open.
+            </small>
+
+            <label class="adm-label" for="sale_label">Badge text (optional)</label>
+            <input class="adm-input" type="text" id="sale_label" name="sale_label" maxlength="40"
+                   value="<%= product?.sale_label || '' %>" placeholder="MegaSale">
+            <small style="color:#777;display:block;margin-top:4px">Blank shows &ldquo;MegaSale&rdquo;.</small>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px">
             <label class="adm-toggle-label">
               <input type="checkbox" name="prop65" value="1"
                 <%= product?.prop65 ? 'checked' : '' %>>

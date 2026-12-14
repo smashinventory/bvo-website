@@ -1,0 +1,277 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   saleDiscount.js — ONE definition of "this SKU is marked down right now,
+   and by how much".
+
+   WHY A RULE AND NOT A STORED PRICE (owner, 2026-12-14)
+
+   The James Martin nightly feed OVERWRITES products.price. A stored
+   `sale_price` column would be correct on the day it was typed and silently
+   wrong the next time JMV moved the underlying price — a $1,000 vanity
+   marked to $800 stays at $800 after the cost base rises to $900, and
+   nothing errors. A percent or an amount held AGAINST whatever `price`
+   currently is stays correct by construction.
+
+   So the markdown is stored as four columns describing a RULE, and this
+   module is the only thing that turns that rule into a number.
+
+   ⚠️ TWO CONSUMERS, ONE DEFINITION. The cart prices a line in JavaScript
+   (resolve, below) and the Deals page admits a row in SQL (ACTIVE_SALE_SQL,
+   below). Those are two languages expressing the same predicate, which is
+   exactly the Rule 18 trap saleRule.js was extracted to avoid — a second
+   caller with its own copy that drifts the moment either is edited. They
+   live in the same file, next to each other, and the gate executes BOTH
+   against the same fixtures so a divergence fails rather than ships.
+
+   ⚠️ THE SQL FRAGMENT TAKES NO PLACEHOLDERS and interpolates nothing. It is
+   concatenated into query strings by its callers. Nothing user-supplied may
+   ever be added to this constant.
+   ═══════════════════════════════════════════════════════════════════════════ */
+'use strict';
+
+/* The two legal values of products.sale_discount_type.
+
+   ⚠️ THE ENUM HAZARD, AND IT IS THE RECURRING DEFECT IN THIS CODEBASE.
+   MySQL/MariaDB in non-strict mode stores an EMPTY STRING for an
+   out-of-range ENUM rather than rejecting the write. So the value this
+   module reads back can legitimately be '' — not null, not undefined, not
+   one of the declared members. Every prior instance of this bug
+   (ship_address_type, and the ENUM notes in OPEN_ITEMS) looked like data
+   corruption and was really a silent coercion.
+
+   Hence: an allow-list test, never a truthiness test. `if (type)` is TRUE
+   for '' in no language that matters, but it is also true for 'percnt',
+   'PERCENT', ' percent' and anything else a future import writes. */
+const TYPES = Object.freeze({ PERCENT: 'percent', AMOUNT: 'amount' });
+const ALLOWED_TYPES = new Set([TYPES.PERCENT, TYPES.AMOUNT]);
+
+/* A ceiling on any single markdown.
+
+   ⚠️ THIS IS A TYPO GUARD, NOT A POLICY. The failure it exists for is an
+   admin who means 5% and types 50, or who means $50 and types 5000. Without
+   a ceiling that mistake prices the whole catalogue at a loss and the only
+   thing that notices is the bank. 60% is deliberately well above anything
+   the owner has described wanting (the deepest signal on the site today is
+   the 37.5% MSRP-to-MAP gap) and still far below a giveaway.
+
+   A rule that resolves ABOVE this is CLAMPED, not ignored: ignoring it
+   would show the customer a sale badge with no markdown behind it, which
+   is the dishonesty workstream 2 exists to remove. Clamping shows a real,
+   large discount and logs nothing — the admin sees 60% on the page and goes
+   looking. Validation at write time (adminController) is where the typo
+   should actually be caught; this is the backstop for rows that are already
+   wrong, including any written before that validation existed. */
+const MAX_SALE_PCT = 60;
+
+/** A finite number, or 0. Never NaN.
+ *
+ *  Same reasoning as cartPricing.num: a DECIMAL column arrives from MariaDB
+ *  as the STRING '12.50', and a NULL arrives as null. Both have to become a
+ *  number here or a NaN propagates into a price and renders as "$NaN"
+ *  instead of failing. */
+function num(v) {
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Is the sale window open at `now`?
+ *
+ * Both bounds are OPTIONAL and open-ended when absent, which is the
+ * common case: most sales the owner described have no end date, and a few
+ * are scheduled to start later.
+ *
+ *   starts_at NULL  -> started already (no "not yet" state)
+ *   ends_at   NULL  -> runs until someone turns it off
+ *
+ * ⚠️ AN UNPARSEABLE DATE CLOSES THE WINDOW. `new Date('whenever')` is
+ * Invalid Date, and EVERY comparison against Invalid Date is false — so a
+ * naive `now >= start` test treats garbage as "not started" while a naive
+ * `now <= end` test treats the same garbage as "already ended". Those two
+ * disagree, which is how a rule ends up live on one surface and dead on
+ * another. Checked explicitly, and the answer is NO SALE: a markdown that
+ * fails to parse must not apply, because the alternative is discounting
+ * off a date nobody can read.
+ */
+function isWindowOpen(startsAt, endsAt, now) {
+  const t = (now instanceof Date ? now : new Date(now || Date.now())).getTime();
+  if (!Number.isFinite(t)) return false;
+
+  if (startsAt !== null && startsAt !== undefined && startsAt !== '') {
+    const s = new Date(startsAt).getTime();
+    if (!Number.isFinite(s)) return false;   // unreadable start -> no sale
+    if (t < s) return false;                 // scheduled, not yet live
+  }
+  if (endsAt !== null && endsAt !== undefined && endsAt !== '') {
+    const e = new Date(endsAt).getTime();
+    if (!Number.isFinite(e)) return false;   // unreadable end -> no sale
+    if (t > e) return false;                 // expired
+  }
+  return true;
+}
+
+/**
+ * Resolve a product's sale columns to a PERCENTAGE off `price`.
+ *
+ * Returns 0 — meaning "not on sale" — for every invalid, absent, expired
+ * or nonsensical rule. There is no error path and no exception: this sits
+ * between a catalogue row and a charge, and the safe failure is full
+ * price. A customer shown no discount asks a question; a customer charged
+ * for something shown as discounted files a chargeback.
+ *
+ * ⚠️ RETURNS A PERCENT, NOT A PRICE, so it drops straight into
+ * cartPricing.effectiveDiscountPct alongside bundle% and tier% and is
+ * compared against them by the same Math.max. Returning a price would have
+ * forced a second subtraction path and a second place for the three
+ * discounts to disagree.
+ *
+ * @param {object} row    a product row (or cart item) carrying
+ *                        sale_discount_type / sale_discount_value /
+ *                        sale_starts_at / sale_ends_at
+ * @param {number} price  the MAP price the discount is taken against.
+ *                        Passed in rather than read from the row because
+ *                        the cart's authoritative price lives on the cart
+ *                        item, and this module must not have an opinion
+ *                        about which field is the real one.
+ * @param {Date|number} [now]  injectable so a gate can EXECUTE the window
+ *                        rule at a fixed instant rather than matching its
+ *                        text (Rule 14). Defaults to the real clock.
+ * @returns {number} 0–MAX_SALE_PCT
+ */
+function resolve(row, price, now) {
+  if (!row) return 0;
+
+  const type = row.sale_discount_type;
+  if (!ALLOWED_TYPES.has(type)) return 0;      // covers '', null, typos, case
+
+  const value = num(row.sale_discount_value);
+  if (value <= 0) return 0;                    // 0 or negative is "no sale"
+
+  if (!isWindowOpen(row.sale_starts_at, row.sale_ends_at, now)) return 0;
+
+  const base = num(price);
+  /* A non-positive base returns 0 rather than dividing.
+     cartController.add already refuses non-positive prices into a cart, so
+     this is the belt to that braces — and it matters because this module is
+     also called from the product page, which has no such guard.
+
+     ⚠️ CURRENTLY REDUNDANT, DELIBERATELY KEPT. The mutation harness proved
+     this line is not load-bearing: the two checks after the division
+     already cover every case it covers —
+         price 0        -> (v/0)*100  = Infinity -> !Number.isFinite -> 0
+         price negative -> (v/-5)*100 = negative -> pct <= 0         -> 0
+     It stays because it says what it means AT THE POINT OF DIVISION, and
+     because an edit to either later check would make it load-bearing again
+     with nothing to announce that. Recorded here rather than removed so
+     nobody "discovers" it is dead code and deletes the one line that keeps
+     the invariant local to where it is needed.
+     See gates/mutate_sale_discount.sh, which asserts it as must-stay-GREEN
+     rather than pretending the gate catches its removal. */
+  if (base <= 0) return 0;
+
+  let pct;
+  if (type === TYPES.PERCENT) {
+    pct = value;
+  } else {
+    /* AMOUNT -> percent, against the CURRENT price. This is the whole
+       reason the owner wanted a rule: "$50 off" stays $50 off after the
+       feed moves the price, where a stored sale price would not. */
+    pct = (value / base) * 100;
+  }
+
+  if (!Number.isFinite(pct) || pct <= 0) return 0;
+  /* Clamped, never rejected — see MAX_SALE_PCT. An `amount` larger than the
+     price lands here (a $500 rule on a $400 item is 125%) and becomes the
+     ceiling rather than a negative line total. */
+  return Math.min(pct, MAX_SALE_PCT);
+}
+
+/**
+ * Does this product have a live sale rule at all?
+ *
+ * ⚠️ NOT `resolve(...) > 0`, AND THE DIFFERENCE IS THE BADGE. The MegaSale
+ * badge keys off THIS, and the price keys off resolve(). They agree today;
+ * they are separate functions so that a future clamp, floor or rounding
+ * change to the price cannot silently remove the badge from an item that
+ * genuinely is on sale. A badge that disappears because of an arithmetic
+ * edge is a support ticket nobody can reproduce.
+ */
+function isOnSale(row, price, now) {
+  return resolve(row, price, now) > 0;
+}
+
+/**
+ * The customer-facing label for the badge.
+ *
+ * Falls back to the owner's word, 'MegaSale', when the row carries none —
+ * so a sale set through the bulk action, which does not ask for a label,
+ * still badges. Returns null when there is no live sale, so a caller
+ * cannot render a badge by forgetting to check.
+ */
+function labelFor(row, price, now) {
+  if (!isOnSale(row, price, now)) return null;
+  const raw = (row && row.sale_label ? String(row.sale_label) : '').trim();
+  return raw || 'MegaSale';
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   The SAME predicate in SQL, over `products p`.
+
+   Used by saleRule.SALE_WHERE to admit marked-down rows to /collections/sale
+   and by any report that has to count them. Deliberately mirrors resolve()
+   clause for clause:
+
+     type in the allow-list     ->  IN ('percent','amount')   (excludes '')
+     value > 0                  ->  > 0
+     window open                ->  NULL-tolerant NOW() bounds
+
+   ⚠️ IT DOES NOT MIRROR THE CEILING, and that is correct rather than an
+   omission. MAX_SALE_PCT clamps what a customer is CHARGED; it is not a
+   condition of being on sale. A row with a typo'd 90% rule is still on
+   sale — it appears on the Deals page and is charged at 60%. Making the
+   SQL filter on the ceiling too would hide exactly the rows an admin most
+   needs to see.
+
+   ⚠️ NOW() IS THE DATABASE SERVER'S CLOCK, resolve() uses Node's. They are
+   the same machine in this deployment. If that ever stops being true, a
+   sale can be live on the Deals page and dead in the cart for the length
+   of the skew — recorded here because it would present as "the page lies"
+   rather than as a clock problem.
+   ─────────────────────────────────────────────────────────────────────── */
+const ACTIVE_SALE_SQL = `(
+    p.sale_discount_type IN ('percent','amount')
+    AND p.sale_discount_value IS NOT NULL
+    AND p.sale_discount_value > 0
+    AND (p.sale_starts_at IS NULL OR p.sale_starts_at <= NOW())
+    AND (p.sale_ends_at   IS NULL OR p.sale_ends_at   >= NOW())
+  )`;
+
+/* The columns every query that wants to price or badge a product must
+   select. Exported as a list so a caller cannot select three of the four
+   and get a silently-undefined window — the defect pattern that produced
+   the blank cart tiles (cartController.add, 2026-10-24) and the
+   undefined-column family in SESSION_HANDOFF §6. */
+const COLUMNS = Object.freeze([
+  'sale_discount_type',
+  'sale_discount_value',
+  'sale_starts_at',
+  'sale_ends_at',
+  'sale_label',
+]);
+
+/** Copy just the sale fields off a DB row. Used by cartController.add so
+ *  the cart item carries the RULE rather than a resolved number — the
+ *  window then re-resolves on every render, so an expiry self-heals in a
+ *  cart that has been sitting in a session since before it lapsed. */
+function fieldsFrom(row) {
+  const out = {};
+  COLUMNS.forEach(c => { out[c] = (row && row[c] !== undefined) ? row[c] : null; });
+  return out;
+}
+
+module.exports = {
+  resolve, isOnSale, labelFor, fieldsFrom,
+  TYPES, ALLOWED_TYPES, MAX_SALE_PCT, ACTIVE_SALE_SQL, COLUMNS,
+  /* Exported for the gate, which executes the window rule at fixed
+     instants rather than matching its text. Not for callers. */
+  _internals: { num, isWindowOpen },
+};
