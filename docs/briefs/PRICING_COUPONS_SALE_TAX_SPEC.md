@@ -264,34 +264,81 @@ Per-campaign totals: redemptions, discount given, revenue attributed.
 
 ---
 
-## 6. Workstream 4 — GA sales tax via Stripe Tax ✅
+## 6. Workstream 4 — GA sales tax, self-maintained table ✅
 
-**The assumption that was corrected.** Georgia is **destination-sourced**: the
-rate follows the delivery address, not BVO's Fulton County location. Marietta is
-~6%, inside the City of Atlanta ~8.9%. A flat 7.75% (Fulton-outside-Atlanta)
-would over-collect in some counties and **under-collect in others — the
-direction that carries liability**. Owner chose Stripe Tax over a flat rate and
-over a self-maintained ZIP table. Right call: Stripe already processes payments,
-and it removes "the rate chart went stale" as a silent failure mode.
+**The assumption that was corrected first.** Georgia is **destination-sourced**:
+the rate follows the delivery address, not BVO's Fulton County location. A flat
+7.75% (Fulton-outside-Atlanta) would over-collect in some counties and
+**under-collect in others — the direction that carries liability**.
 
-❓ **UNRESOLVED AND BLOCKING FOR THIS WORKSTREAM.** Every PaymentIntent is
-created `capture_method: 'manual'` (`stripeService.js:343`), authorised at order
-time and captured later by an admin (`admin.js:144`). A web search on
-2026-12-14 found Stripe Tax pricing (~$0.50/txn API, 0.5% no-code) but **nothing
-describing how Stripe Tax behaves with manual capture**. Before any code:
+**Decision reversed 2026-12-14.** Stripe Tax was chosen first; the owner then
+asked whether a self-maintained table would do, and on checking, it will. Owner
+chose the DIY table. The reasoning, and the correction that came with it:
 
-1. Does the Tax Calculation API attach to a PaymentIntent that is authorised now
-   and captured days later?
-2. The authorised amount must include tax, which changes the auth figure and
-   therefore interacts with the ~7-day authorisation expiry and the existing
-   re-confirmation flow.
-3. If the captured amount differs from the authorised amount, which figure is
-   the tax Transaction recorded against?
+⚠️ **THE CHARTS UPDATE QUARTERLY, NOT ANNUALLY.** The owner's working
+assumption was an annual refresh. Georgia DOR republishes the rate chart every
+quarter — 1 January, 1 April, 1 July, 1 October — and maintains a separate
+"upcoming rate changes" page. An annual refresh would leave BVO charging a stale
+rate for up to nine months, silently, in the under-collecting direction as often
+as the over. Four refreshes a year is the real commitment, and a missed one
+makes no noise.
 
-These go to Stripe's own docs, not a third-party blog.
+**Why DIY is reasonable HERE and would not be generally:** BVO owes tax in ONE
+state. 159 counties is a small table. The same approach across 50 states is how
+businesses end up buying Avalara.
 
-**Also required:** a GA tax registration configured in the Stripe Dashboard, and
-confirmation with the CPA. ⚠️ Not tax advice.
+**What the DOR publishes.** A general rate chart organised by **county
+jurisdiction code**, with the 4% state portion already folded into each
+jurisdiction rate — except Code 803, Fulton (Central Yards), where it is not.
+DOR states the rule plainly: tax is due at the rate of the county where the
+customer takes delivery.
+
+**The rate table is the easy half. Address → county is the hard half.**
+ZIP codes do not respect county lines; a single ZIP can straddle two counties at
+different rates, and a published ZIP rate is a MINIMUM rather than an answer.
+A ZIP-keyed table would be wrong at exactly the boundaries nobody checks.
+
+✅ **The asset that makes this tractable, found 2026-12-14.**
+`src/services/geocodeService.js` already calls the free US Census geocoder on
+every order. It currently hits the `locations` endpoint, which returns
+coordinates only. The **`geographies`** endpoint — same API, same address, no
+new vendor and no per-transaction fee — returns the **county FIPS code**, which
+is precisely the key a DOR county table needs. That is an endpoint change to
+code already in production, not a new integration.
+
+⚠️ **ATLANTA IS THE REMAINING WRINKLE AND MUST BE TESTED, NOT ASSUMED.** The
+city levies its own tax on top of state and county, and the city limits follow
+neither county nor ZIP boundaries — Atlanta spans Fulton AND DeKalb, and a ZIP
+can be partly inside and partly outside the line. County-level resolution alone
+gets Atlanta addresses wrong in both directions. The Census `geographies`
+response also carries a place code, so it is solvable; it is listed here as the
+thing to verify against real addresses before the feature is trusted, because
+getting it wrong is invisible until an audit.
+
+**Still open, not blocking the build:** no official DOR address-level lookup
+tool was found to check results against. That is a gap in what was searched, not
+a finding that none exists.
+
+**Shape of the build, when it happens:**
+
+1. `ga_tax_rates` table — county FIPS, jurisdiction code, rate, effective-from,
+   effective-to. Rows are versioned by quarter, never updated in place, so a
+   historical order can always be re-priced at the rate that applied on its own
+   date.
+2. Census `geographies` lookup → county FIPS (+ place code for Atlanta).
+3. A resolver with the same shape as `saleDiscount.resolve`: pure, injectable
+   clock, returns 0 for anything it cannot determine.
+4. ⚠️ **It must FAIL LOUDLY, not fail to zero.** A tax resolver that silently
+   returns 0 for an unrecognised address is the current bug with extra steps.
+   An unresolvable GA address should block checkout and alert, not quietly
+   undercharge.
+5. A scheduled quarterly reminder to refresh the chart, plus a staleness check
+   that warns when the newest `effective_to` is in the past.
+
+**Also required:** confirmation with the CPA before any of it goes live.
+⚠️ Not tax advice.
+
+Sources consulted 2026-12-14: DOR rate-chart and upcoming-changes pages.
 
 ---
 

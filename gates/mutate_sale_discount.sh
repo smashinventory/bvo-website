@@ -37,9 +37,19 @@ hashf() {
   else cksum < "$1" | cut -d' ' -f1
   fi
 }
+# ⚠️ EVERY FILE A MUTATOR TOUCHES MUST BE IN THIS LIST. The vacuity guard
+# compares this hash before and after; a file missing from the list looks
+# unchanged however hard a mutator edits it, and the mutation is reported as
+# "?? CHANGED NOTHING" against a mutator that worked perfectly. That happened
+# on 2026-12-14 when the display mutations were added — five mutators edited
+# views/ and public/css/, neither of which was hashed.
 treehash() {
   for f in src/config/saleDiscount.js src/utils/cartPricing.js \
-           src/controllers/cartController.js src/jobs/importJamesMartinFeed.js; do
+           src/controllers/cartController.js src/jobs/importJamesMartinFeed.js \
+           src/models/Product.js src/controllers/collectionsController.js \
+           src/controllers/productsController.js \
+           views/pages/collection.ejs views/pages/product.ejs \
+           public/css/site-bundle.css public/css/site.css public/css/site3.css; do
     [ -f "$1/$f" ] && hashf "$1/$f"
   done | hashf /dev/stdin 2>/dev/null || true
 }
@@ -47,7 +57,15 @@ treehash() {
 newtree() {
   T="$(mktemp -d)/bvo"
   mkdir -p "$T"
-  for d in src gates migrations; do cp -R "$SRC/$d" "$T/$d"; done
+  # ⚠️ views and public/css ARE COPIED because gate_sale_discount §8 reads
+  # the templates and the stylesheets. Without them the gate throws ENOENT,
+  # a throw exits non-zero, and non-zero reads as "mutation caught" — every
+  # expect_red would pass for the wrong reason while the must-stay-GREEN
+  # cases failed. Found on 2026-12-14 when §8 was added and the whole
+  # harness went red at once.
+  for d in src gates migrations views; do cp -R "$SRC/$d" "$T/$d"; done
+  mkdir -p "$T/public"
+  cp -R "$SRC/public/css" "$T/public/css"
   ln -s "$SRC/node_modules" "$T/node_modules"
   echo "$T"
 }
@@ -249,6 +267,45 @@ m_cart_no_refresh() {
   sedi 's/Object\.assign(existing, saleFields);//' "$1/src/controllers/cartController.js"
 }
 expect_red "re-added line keeps a stale sale rule" m_cart_no_refresh
+
+echo
+echo "── the display (treatment C) ──"
+
+m_css_in_site3_only() {
+  # THE MISTAKE I ACTUALLY MADE on 2026-12-14: put card rules in site3.css,
+  # which is loaded conditionally and NOT on collections or products. The
+  # CSS exists, looks right in the file, and reaches none of the pages that
+  # have product cards.
+  perl -0pi -e 's/\.card-save-badge--mega\{[^}]*\}//g' "$1/public/css/site-bundle.css"
+  perl -0pi -e 's/\.card-save-badge--mega\{[^}]*\}//g' "$1/public/css/site.css"
+  printf '\n.card-save-badge--mega{background:#b02a1e;color:#fff}\n' >> "$1/public/css/site3.css"
+}
+expect_red "MegaSale CSS moved to the conditionally-loaded site3.css" m_css_in_site3_only
+
+m_card_strikes_msrp() {
+  # Treatment C inverted: strike MSRP instead of the regular price, which
+  # makes a MegaSale card the same shape as every other card on the site.
+  perl -0pi -e 's/product\._sale\.regularPrice\.toLocaleString/product._sale.msrp.toLocaleString/' \
+       "$1/views/pages/collection.ejs"
+}
+expect_red "card strikes MSRP instead of the regular price" m_card_strikes_msrp
+
+m_badge_says_save() {
+  perl -0pi -e 's/Extra <%= product\._sale\.pct %>% off/Save money/' \
+       "$1/views/pages/collection.ejs"
+}
+expect_red "badge stops saying \"Extra N% off\"" m_badge_says_save
+
+m_drop_columns_from_list_query() {
+  perl -0pi -e 's/\$\{saleDiscount\.COLUMNS\.map\(c => `p\.\$\{c\}`\)\.join\(., .\)\},//' \
+       "$1/src/models/Product.js"
+}
+expect_red "list query stops selecting the sale columns" m_drop_columns_from_list_query
+
+m_no_attach() {
+  sedi 's/      saleDiscount.attach(clean);//' "$1/src/models/Product.js"
+}
+expect_red "model stops attaching _sale, so no card ever renders a sale" m_no_attach
 
 echo
 echo "── must STAY green ──"

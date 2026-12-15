@@ -1774,7 +1774,32 @@
                 discounted has no was-price or Save badge to update, and
                 patching would leave the previous colour's badge behind. %>
             <div class="card-price" data-card-price>
-              <% if (_onSale) { %>
+              <%# ── MegaSale (treatment C, owner 2026-12-14) ─────────────
+                  ⚠️ THE STRUCK FIGURE HERE IS THE REGULAR SELLING PRICE,
+                  NOT MSRP, AND THAT IS THE WHOLE POINT OF THIS BRANCH.
+
+                  Every product in this catalogue has compare_price > price,
+                  so the ordinary branch below already shows a struck MSRP
+                  and a Save badge on EVERY card. A MegaSale card that also
+                  struck MSRP would be the same shape as its neighbours
+                  with bigger numbers — nothing would tell a shopper
+                  scrolling the grid that this one is genuinely marked down.
+
+                  Striking the regular price makes "Extra N% off" literally
+                  true: it is extra, off the price this item normally sells
+                  at. The owner chose this over a three-point block (busier,
+                  and the hierarchy has to be decoded) and over a badge-only
+                  treatment (indistinguishable at a glance).
+
+                  product._sale comes from saleDiscount.attach in the model.
+                  It is null when the item is not on sale, so this branch
+                  cannot fire on an is_deal hand-pick that carries no
+                  markdown — the dishonesty this feature exists to remove. %>
+              <% if (product._sale) { %>
+                <span class="card-price__sale card-price__sale--mega">$<%= product._sale.salePrice.toLocaleString('en-US', {minimumFractionDigits:0, maximumFractionDigits:0}) %></span>
+                <span class="card-price__was">$<%= product._sale.regularPrice.toLocaleString('en-US', {minimumFractionDigits:0, maximumFractionDigits:0}) %></span>
+                <span class="card-save-badge card-save-badge--mega">Extra <%= product._sale.pct %>% off</span>
+              <% } else if (_onSale) { %>
                 <span class="card-price__sale">$<%= parseFloat(product.price).toLocaleString('en-US', {minimumFractionDigits:0, maximumFractionDigits:0}) %></span>
                 <span class="card-price__was">$<%= parseFloat(product.compare_price).toLocaleString('en-US', {minimumFractionDigits:0, maximumFractionDigits:0}) %></span>
                 <span class="card-save-badge">Save $<%= Math.round(parseFloat(product.compare_price) - parseFloat(product.price)).toLocaleString('en-US') %></span>

@@ -32,6 +32,7 @@ const { FAMILIES, normalize, getFamily, CABINET_KEYS, METAL_KEYS } = require('..
 const { SIZE_BUCKETS }                                  = require('../config/sizeBuckets');
 const { buildSaleView }                                 = require('../utils/saleFacets');
 /* ONE definition of "on sale", shared with the sitemap. See its header. */
+const saleDiscount = require('../config/saleDiscount');
 const saleRule                                          = require('../config/saleRule');
 const tierService                                       = require('../services/tierService');
 /* Which product a model card leads with — shared with homeController so
@@ -213,6 +214,9 @@ exports.show = async (req, res, next) => {
       const [saleRows] = await bvoPool.query(`
         SELECT p.id, p.slug, p.name, p.brand, p.price, p.compare_price,
                p.is_new, p.is_featured,
+               /* The sale rule, from saleDiscount.COLUMNS — see the note in
+                  Product.js on why this is not hand-listed. */
+               ${saleDiscount.COLUMNS.map(c => `p.${c}`).join(', ')},
                /* product_type and width_in feed the sidebar facets. They are
                   selected, not separately queried: the qualifying set is
                   small and capped, so faceting it in JS costs one query

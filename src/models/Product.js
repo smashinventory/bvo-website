@@ -1,6 +1,7 @@
 'use strict';
 
 const { bvoPool } = require('../config/database');
+const saleDiscount = require('../config/saleDiscount');
 const { FAMILIES } = require('../config/colorFamilies');
 /* Corner badge — same rule the homepage uses, so a product cannot claim
    one thing there and another on a collection page. */
@@ -443,6 +444,13 @@ const Product = {
              to a different size as well as a different colour. */
           p.width_in,
           p.video_url,
+          /* ⚠️ FROM saleDiscount.COLUMNS, NEVER HAND-LISTED. Selecting four
+             of the five leaves the window half-known — an absent
+             sale_ends_at reads as "no bound" and an expired markdown would
+             render forever on the card while the cart charged full price.
+             The list is taken from the module so a future column cannot be
+             forgotten here. */
+          ${saleDiscount.COLUMNS.map(c => `p.${c}`).join(', ')},
           COALESCE(p.primary_image_url, pi.url) AS primary_image,
           (SELECT pi2.url FROM product_images pi2
            WHERE pi2.product_id = p.id
@@ -499,6 +507,14 @@ const Product = {
           demandScore: Number(p.demand_score) || 0,
         }),
       }));
+
+      /* ⚠️ AFTER the parseFloat pass, not before. MariaDB hands DECIMAL
+         back as a STRING, and priceBlock's arithmetic on '1060.00' would
+         work by coercion while its comparisons would not — msrp > regular
+         is a string compare until these are real numbers. Attaching here
+         means the sale block is computed from the same numbers the card
+         prints. */
+      saleDiscount.attach(clean);
 
       await attachVariantLinks(clean);
 

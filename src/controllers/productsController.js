@@ -1,5 +1,6 @@
 'use strict';
 
+const saleDiscount = require('../config/saleDiscount');
 const Product   = require('../models/Product');
 const Category  = require('../models/Category');
 const Customer  = require('../models/Customer');
@@ -46,6 +47,10 @@ FAMILIES.forEach(f => { COLOR_FAMILY_MAP[f.key] = f; });
 exports.show = async (req, res, next) => {
   try {
     const product = await Product.findBySlug(req.params.slug);
+    /* The PDP selects p.*, so the sale columns are already on the row;
+       this turns them into the block the template renders. Done here
+       rather than in the view — see the note on saleDiscount.attach. */
+    if (product) saleDiscount.attach([product]);
     if (!product) return res.status(404).render('pages/404', { pageTitle: '404 | BathroomVanitiesOutlet.com' });
 
     // Resolve category (graceful — DB may be down)

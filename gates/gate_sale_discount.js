@@ -311,6 +311,76 @@ ok('the same cart item prices differently before and after expiry',
    pricing.priceCart([ruleItem], { now: NOW }).subtotal
    !== pricing.priceCart([ruleItem], { now: AFTER }).subtotal);
 
+/* ══ 8. The display, treatment C ═══════════════════════════════════════ */
+console.log('\n── 8. the storefront display ──');
+
+const SALE_ROW = { sale_discount_type: 'percent', sale_discount_value: 20 };
+const blk = SD.priceBlock(SALE_ROW, 1060, 1766, NOW);
+ok('priceBlock returns a block for a live sale', !!blk);
+eq('sale price is 20% off the REGULAR price', blk.salePrice, 848);
+eq('regular price is carried through',          blk.regularPrice, 1060);
+eq('msrp is carried for the PDP third point',   blk.msrp, 1766);
+eq('percent is rounded for the badge',          blk.pct, 20);
+eq('no sale -> null, not an empty object',      SD.priceBlock({}, 1060, 1766, NOW), null);
+eq('is_deal alone -> null',                     SD.priceBlock({ is_deal: 1 }, 1060, 1766, NOW), null);
+/* ⚠️ A compare_price BELOW the selling price must not print "Save $-200".
+   Catalogue data has been wrong in this direction before. */
+eq('msrp below price is suppressed', SD.priceBlock(SALE_ROW, 1060, 900, NOW).msrp, 0);
+
+const attached = SD.attach([
+  { price: 1060, compare_price: 1766, ...SALE_ROW },
+  { price: 500,  compare_price: 800 },
+], NOW);
+ok('attach sets _sale on a sale row',      !!attached[0]._sale);
+ok('attach sets _sale null on a plain row', attached[1]._sale === null);
+
+/* The queries must carry the columns, or `_sale` is computed from
+   undefined and silently null on every card. */
+const prodModel = strip(read('src/models/Product.js'));
+ok('Product.js list query selects the sale columns from COLUMNS',
+   /saleDiscount\.COLUMNS\.map/.test(prodModel));
+ok('Product.js attaches the block after the numeric cast',
+   /parseFloat\(p\.price\)[\s\S]{0,1200}saleDiscount\.attach\(clean\)/.test(prodModel));
+
+const collSrc = strip(read('src/controllers/collectionsController.js'));
+ok('collectionsController Deals query selects the sale columns',
+   /saleDiscount\.COLUMNS\.map/.test(collSrc));
+
+const pdpCtl = strip(read('src/controllers/productsController.js'));
+ok('productsController attaches the block to the PDP product',
+   /saleDiscount\.attach\(\[product\]\)/.test(pdpCtl));
+
+/* ⚠️ TREATMENT C IS "EXTRA N% OFF" AGAINST THE REGULAR PRICE, and the
+   templates must not drift back to striking MSRP. Striking MSRP would make
+   a MegaSale card identical in shape to the ordinary card every product in
+   this catalogue already renders — which is the whole thing the owner
+   chose this treatment to avoid. */
+const cardTpl = read('views/pages/collection.ejs');
+ok('card has a MegaSale branch keyed on _sale', /product\._sale/.test(cardTpl));
+ok('card badge reads "Extra N% off"',           /Extra <%= product\._sale\.pct %>% off/.test(cardTpl));
+ok('card strikes the REGULAR price, not MSRP',
+   /card-price__was[\s\S]{0,120}product\._sale\.regularPrice/.test(cardTpl));
+ok('the MegaSale branch comes BEFORE the ordinary _onSale branch',
+   cardTpl.indexOf('product._sale') < cardTpl.indexOf('} else if (_onSale)'));
+
+const pdpTpl = read('views/pages/product.ejs');
+ok('PDP has a MegaSale branch', /product\._sale/.test(pdpTpl));
+ok('PDP shows the third point (MSRP line)', /detail-msrp-line/.test(pdpTpl));
+
+/* ⚠️ THE CSS MUST BE WHERE THE PAGES ACTUALLY LOAD IT. site3.css is
+   conditional and NOT loaded on collections or products — putting card
+   rules there is invisible on every page that has cards. Caught before it
+   shipped on 2026-12-14; asserted so it cannot come back. */
+const bundleCss = read('public/css/site-bundle.css');
+const siteCss   = read('public/css/site.css');
+const site3Css  = read('public/css/site3.css');
+ok('MegaSale CSS is in site-bundle.css (loaded on every page)',
+   /card-save-badge--mega/.test(bundleCss));
+ok('MegaSale CSS is in its source site.css too',
+   /card-save-badge--mega/.test(siteCss));
+ok('MegaSale CSS is NOT in the conditionally-loaded site3.css',
+   !/card-save-badge--mega/.test(site3Css));
+
 /* ══ Result ════════════════════════════════════════════════════════════ */
 console.log(`\n${pass} checks passed, ${fails.length} failed.`);
 if (fails.length) {

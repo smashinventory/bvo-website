@@ -213,6 +213,79 @@ function labelFor(row, price, now) {
   return raw || 'MegaSale';
 }
 
+/**
+ * Everything a template needs to render the price block, from one call.
+ *
+ * ⚠️ ONE FUNCTION FOR CARD, PDP AND CART, AND THAT IS THE WHOLE POINT. The
+ * same markdown has to read identically in a collection grid, on the
+ * product page and in the cart, and the way that goes wrong is three
+ * templates each doing their own arithmetic on compare_price and price.
+ * The site already carries a scar from exactly that shape — the cart
+ * subtotal formula written out three times (see cartPricing.js).
+ *
+ * TREATMENT C, chosen by the owner 2026-12-14. The struck-through figure
+ * beside the sale price is the REGULAR SELLING PRICE, not MSRP, and the
+ * badge says "Extra N% off". That pairing is deliberate:
+ *
+ *   · Every MAP product on this site already shows a struck MSRP and a
+ *     "Save $X" badge, because compare_price > price for the whole
+ *     catalogue. A MegaSale card that struck MSRP too would be the same
+ *     shape as every other card, just with bigger numbers — nothing would
+ *     tell a shopper scrolling a grid that this one is actually marked
+ *     down.
+ *   · Striking the REGULAR price instead makes the word "Extra" literally
+ *     true: it is extra off the price this item normally sells at.
+ *
+ * `msrp` is still returned so a surface with room (the PDP) can show the
+ * third point. The card does not use it.
+ *
+ * @returns {null|{pct, label, salePrice, regularPrice, msrp, saveVsMsrp}}
+ *          null when the item is not on sale — so a template cannot
+ *          render a sale block by forgetting to check.
+ */
+function priceBlock(row, price, comparePrice, now) {
+  const pct = resolve(row, price, now);
+  if (pct <= 0) return null;
+
+  const regular = num(price);
+  /* Rounded to the cent at the point of DISPLAY, from the same percent the
+     cart charges. Not recomputed from a stored sale price — there is no
+     stored sale price, which is the whole design. */
+  const sale = Math.round(regular * (1 - pct / 100) * 100) / 100;
+
+  const msrp = num(comparePrice);
+  return {
+    pct:         Math.round(pct),
+    label:       labelFor(row, price, now),
+    salePrice:   sale,
+    regularPrice: regular,
+    /* 0 when compare_price is unset or below price — a template must not
+       print "Save $-200". */
+    msrp:        msrp > regular ? msrp : 0,
+    saveVsMsrp:  msrp > sale ? Math.round((msrp - sale) * 100) / 100 : 0,
+  };
+}
+
+/**
+ * Attach `_sale` to every row of a result set, in place, and return it.
+ *
+ * ⚠️ THE TEMPLATES MUST NOT DO THIS ARITHMETIC. A view that computes its own
+ * sale price is a fourth definition of the markdown, and the three that
+ * already exist (resolve, ACTIVE_SALE_SQL, priceBlock) are deliberately
+ * held together by a gate. Controllers call this once after their query;
+ * templates read `product._sale` and render, or render nothing when it is
+ * null.
+ *
+ * Reads `price` and `compare_price` off the row itself, so a caller cannot
+ * pass the wrong pair by accident.
+ */
+function attach(rows, now) {
+  (Array.isArray(rows) ? rows : []).forEach((r) => {
+    if (r) r._sale = priceBlock(r, r.price, r.compare_price, now);
+  });
+  return rows;
+}
+
 /* ───────────────────────────────────────────────────────────────────────────
    The SAME predicate in SQL, over `products p`.
 
@@ -269,7 +342,7 @@ function fieldsFrom(row) {
 }
 
 module.exports = {
-  resolve, isOnSale, labelFor, fieldsFrom,
+  resolve, isOnSale, labelFor, fieldsFrom, priceBlock, attach,
   TYPES, ALLOWED_TYPES, MAX_SALE_PCT, ACTIVE_SALE_SQL, COLUMNS,
   /* Exported for the gate, which executes the window rule at fixed
      instants rather than matching its text. Not for callers. */

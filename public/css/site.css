@@ -181,3 +181,28 @@ p.section-title,p.newsletter-heading,p.product-title,p.cat-title{margin-top:0}p.
 .bis-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
   clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .bis.is-sent .bis-row,.bis.is-sent .bis-opt,.bis.is-sent .bis-fine,.bis.is-sent .bis-lead{display:none}
+
+
+/* ── MegaSale — a true per-SKU markdown (2026-12-14) ───────────────────────
+   Treatment C, chosen by the owner. The sale price is RED and the struck
+   figure beside it is the REGULAR selling price, not MSRP.
+
+   ⚠️ WHY RED, WHEN THE REST OF THE SITE IS NAVY / AMBER / SAGE. Every
+   product in this catalogue has compare_price > price, so the ordinary
+   .card-save-badge (sage) already appears on essentially every card. A
+   MegaSale badge in a brand colour would blend into that wallpaper. Red is
+   the one hue not already in use, and it is what shoppers read as "marked
+   down". One colour, four classes, nothing else introduced.
+
+   ⚠️ THIS LIVES IN site.css AND site-bundle.css, NOT site3.css. site3 is
+   loaded CONDITIONALLY per page and deliberately NOT on collections or
+   products (see views/layouts/main.ejs) — rules for product cards put there
+   never reach the pages that have product cards. That mistake was made and
+   caught on 2026-12-14 before it shipped. Edit BOTH files together, per the
+   bundle note in main.ejs, and bump ?v=. */
+.card-price__sale--mega{color:#b02a1e}
+.card-save-badge--mega{background:#b02a1e;color:#fff}
+.detail-price--mega{color:#b02a1e}
+.detail-save--mega{background:#b02a1e;color:#fff}
+.detail-msrp-line{font-size:.82rem;color:var(--muted,#787063);margin:.35rem 0 0;line-height:1.5}
+.card-mega-flag{position:absolute;top:.5rem;left:.5rem;background:#b02a1e;color:#fff;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;padding:2px 7px;border-radius:4px;z-index:2;pointer-events:none}
