@@ -318,6 +318,23 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
         v=53 (2026-12-15) coupon field on the cart — .cart-coupon*,
                           .summary-savings--coupon. Same placement rule as
                           v=52: site.css AND the bundle, never site3.
+        v=54 (2026-12-16) .co-sum-coupon[hidden]{display:none}.
+                          ⚠️ A LIVE BUG, not a tweak. The checkout summary
+                          rows get display:flex from .co-sum-row — which
+                          lives in site3.css — and an author display rule
+                          beats the UA stylesheet's [hidden]{display:none}.
+                          So the hidden attribute on the coupon row did
+                          nothing, and the payment page showed a "Code
+                          -$0.00" line to every customer without a coupon.
+                          Caught by looking at the rendered pixels during
+                          the post-migration checkout test; the page TEXT
+                          had looked the same either way, because text
+                          extraction includes hidden nodes.
+                          Note the placement rule above is about where a
+                          rule is LOADED, not where its siblings live:
+                          .co-sum-* is styled from site3.css, but this
+                          reset sits in the global pair because specificity
+                          (0,2,0 vs 0,1,0) wins from anywhere.
         v=52 (2026-12-14) MegaSale — .card-price__sale--mega,
                           .card-save-badge--mega, .detail-price--mega,
                           .detail-save--mega, .detail-msrp-line,
@@ -400,7 +417,7 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
       rules. Without the bump a returning customer keeps the cached v=50
       and the new panels render unstyled — which looks like a broken page,
       not a missing stylesheet. %>
-  <link rel="stylesheet" href="/css/site-bundle.css?v=53">
+  <link rel="stylesheet" href="/css/site-bundle.css?v=54">
   <%# ── SECTION VISIBILITY, FROM THE OWNER'S BREAKPOINTS ─────────────
       "Visible on" offered All / Desktop / Mobile and was implemented as
       two rules hardcoded at 861px. There was no Tablet option because

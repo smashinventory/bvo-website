@@ -16,15 +16,47 @@
 -- No existing row is touched and no price changes until a code is created
 -- AND set to 'active' AND typed by a customer.
 --
--- Run in phpMyAdmin step by step. Step 1 is a read.
+-- ⚠️⚠️ RUN THIS STEP BY STEP IN THE SQL TAB. DO NOT USE phpMyAdmin IMPORT.
+--
+-- RAN 2026-12-16, and the first attempt FAILED in a way worth recording.
+-- It was fed to Import while the tab's active database was still
+-- `information_schema` (left over from an earlier INFORMATION_SCHEMA query —
+-- the same context bug that produced #1109 on 2026-12-14). Every statement
+-- therefore ran with information_schema as its default schema, and
+-- `CREATE TABLE coupons` tried to create the table INSIDE information_schema:
+--
+--     #1044 - Access denied for user 'u222311468_Admin1'@'127.0.0.1'
+--             to database 'information_schema'
+--
+-- phpMyAdmin showed "Import has been successfully finished, 6 queries
+-- executed" AND that error, in the same response. Both were on screen at
+-- once and they contradicted each other. NOTHING had been created.
+--
+-- ⚠️ VERIFICATION USES `SHOW` AND `COUNT(*)`, NOT INFORMATION_SCHEMA.
+--
+-- Be precise about why, because the obvious conclusion is the wrong one.
+-- The #1044 above is about CREATING A TABLE IN information_schema, not
+-- about reading it — eight other migrations in this folder query
+-- INFORMATION_SCHEMA and have run here successfully. A replacement Step 1
+-- written as a SELECT against INFORMATION_SCHEMA.TABLES did also come back
+-- "Query failed" on 2026-12-16, but its error text was never read before
+-- switching approach, so WHY it failed is unknown and is NOT a finding.
+--
+-- What SHOW buys is narrower and certain: it is scoped to the current
+-- database by definition, so it cannot be silently answered by the wrong
+-- schema the way a TABLE_SCHEMA = DATABASE() filter can when the session's
+-- active database has drifted. That drift is the actual, twice-observed
+-- failure mode (here, and #1109 on 2026-12-14). SHOW removes it.
+--
+-- ⚠️ CONFIRM THE DATABASE IS SELECTED FIRST. Click
+-- u222311468_BVO_website in the sidebar and check the SQL tab header reads
+-- "Run SQL query/queries on database u222311468_BVO_website" before running
+-- anything below.
 -- ════════════════════════════════════════════════════════════════════════
 
 -- ── STEP 1 — BEFORE. Confirm neither table exists. ──────────────────────
--- Expect: 0 rows.
-SELECT TABLE_NAME
-  FROM INFORMATION_SCHEMA.TABLES
- WHERE TABLE_SCHEMA = DATABASE()
-   AND TABLE_NAME IN ('coupons', 'coupon_redemptions');
+-- Expect: 0 rows. (SHOW, not INFORMATION_SCHEMA — see the header.)
+SHOW TABLES LIKE 'coupon%';
 
 
 -- ── STEP 2 — coupons ────────────────────────────────────────────────────
@@ -139,21 +171,37 @@ ALTER TABLE orders
 
 
 -- ── STEP 5 — AFTER. Verify. ─────────────────────────────────────────────
--- Expect 2 table rows and 2 column rows. coupons_defined MUST be 0 — this
--- migration creates the mechanism, never a live code.
-SELECT 'TABLE' AS kind, TABLE_NAME AS name, ENGINE AS detail
-  FROM INFORMATION_SCHEMA.TABLES
- WHERE TABLE_SCHEMA = DATABASE()
-   AND TABLE_NAME IN ('coupons','coupon_redemptions')
+--
+-- ⚠️ THIS QUERY IS ITS OWN PROOF. Every branch reads a real table, so it
+-- can only return five rows if BOTH tables exist AND both orders columns
+-- exist — a missing column makes the whole statement error rather than
+-- quietly reporting zero. That is deliberate: the original Step 5 asked
+-- INFORMATION_SCHEMA whether things existed, which on this host answers
+-- nothing at all.
+--
+-- Expect exactly 5 rows. coupons_defined MUST be 0 — this migration creates
+-- the mechanism, never a live code. orders_with_a_coupon_code and
+-- orders_with_nonzero_discount MUST be 0, or the ALTER's defaults are wrong
+-- and existing orders have been given a discount they never had.
+--
+-- Result when run 2026-12-16:
+--   coupons_defined 0 | redemptions 0 | orders_total 13
+--   orders_with_a_coupon_code 0 | orders_with_nonzero_discount 0
+SELECT 'coupons_defined' AS check_name, CAST(COUNT(*) AS CHAR) AS value
+  FROM coupons
 UNION ALL
-SELECT 'COLUMN', COLUMN_NAME, COLUMN_TYPE
-  FROM INFORMATION_SCHEMA.COLUMNS
- WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders'
-   AND COLUMN_NAME IN ('coupon_code','coupon_discount')
+SELECT 'redemptions', CAST(COUNT(*) AS CHAR) FROM coupon_redemptions
 UNION ALL
-SELECT 'CHECK', 'coupons_defined', CAST(COUNT(*) AS CHAR) FROM coupons
+SELECT 'orders_total', CAST(COUNT(*) AS CHAR) FROM orders
 UNION ALL
-SELECT 'CHECK', 'redemptions', CAST(COUNT(*) AS CHAR) FROM coupon_redemptions;
+SELECT 'orders_with_a_coupon_code', CAST(COUNT(*) AS CHAR)
+  FROM orders WHERE coupon_code IS NOT NULL
+UNION ALL
+SELECT 'orders_with_nonzero_discount', CAST(COUNT(*) AS CHAR)
+  FROM orders WHERE coupon_discount <> 0;
+
+-- And the column types, if you want them spelled out:
+-- SHOW COLUMNS FROM orders LIKE 'coupon%';
 
 
 -- ── ROLLBACK — commented out. ───────────────────────────────────────────

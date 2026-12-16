@@ -266,7 +266,11 @@ expect_red "a zero-value redemption gets written to the ledger" m_record_zero
 m_second_resolver() {
   # The Rule 18 trap: not a test that re-implements its subject, but a
   # SECOND CALLER with its own copy. resolveForRequest stops delegating.
-  perl -0pi -e 's/\Qconst customerId = (req && req.session && req.session.customerId) || null;\E\n(\s*)\Qreturn resolveCode(code, customerId, priced, now);\E/return { ...NONE, code, applied: true, amount: 1 };/' \
+  # ⚠️ REPOINTED 2026-12-16. resolveForRequest gained the NOT_FOUND
+  # self-heal, which moved the line this used to match — so it silently
+  # edited nothing and the vacuity guard said so. Match the delegation
+  # itself, which is the thing under test, rather than its surroundings.
+  perl -0pi -e 's/\Qconst state = await resolveCode(code, customerId, priced, now);\E/const state = { ...NONE, code, applied: true, amount: 1 };/' \
        "$1/src/services/couponService.js"
 }
 expect_red "the session path stops delegating to the one resolver" m_second_resolver
@@ -383,13 +387,39 @@ m_delivery_hides_the_code() {
 }
 expect_red "the delivery page stops showing an applied code" m_delivery_hides_the_code
 
-m_css_into_site3() {
-  # site3.css is loaded CONDITIONALLY and never on checkout — a rule there
-  # looks perfect in the repo and does nothing in a browser.
-  sedi 's/^\.co-sum-coupon{color:#1b4a7a}$//' "$1/public/css/site-bundle.css"
-  printf '\n.co-sum-coupon{color:#1b4a7a}\n' >> "$1/public/css/site3.css"
+m_drop_hidden_reset() {
+  # The live bug of 2026-12-16: without this reset .co-sum-row's display:flex
+  # beats the UA [hidden]{display:none} and every customer without a coupon
+  # sees "Code -$0.00" on the payment page.
+  perl -0pi -e 's/\Q.co-sum-coupon[hidden]{display:none}\E//' \
+       "$1/public/css/site-bundle.css"
 }
-expect_red "coupon CSS moved to the conditionally-loaded site3.css" m_css_into_site3
+expect_red "the [hidden] reset removed — a \$0.00 coupon row goes live" m_drop_hidden_reset
+
+m_session_keeps_dead_code() {
+  # Stop clearing a NOT_FOUND code on the READ path. A code wedged in the
+  # session by a failed lookup then re-explains itself on every page load
+  # for the rest of the visit, with no control to clear it.
+  perl -0pi -e 's/\Qif (state.reason === rules.REASONS.NOT_FOUND) clearCode(req);\E//' \
+       "$1/src/services/couponService.js"
+}
+expect_red "a dead code is never cleared on the render path" m_session_keeps_dead_code
+
+m_css_into_site3() {
+  # ⚠️ REPOINTED 2026-12-16, and the reason is the finding. This used to
+  # move .co-sum-coupon into site3.css and expect a RED. That expectation
+  # was built on a false belief — site3.css IS loaded on checkout, it is
+  # where .co-sum-row itself lives — so the gate's blanket "no coupon CSS
+  # in site3" assertion was wrong and has been narrowed. With the
+  # assertion corrected this mutator stopped being caught, which is the
+  # harness doing its job: it flagged that a check had been removed.
+  #
+  # The real rule is about the CART, which is styled from the global pair,
+  # so a .cart-coupon rule parked in site3 would never reach it.
+  sedi 's/^\.cart-coupon-row{display:flex;gap:\.45rem}$//' "$1/public/css/site-bundle.css"
+  printf '\n.cart-coupon-row{display:flex;gap:.45rem}\n' >> "$1/public/css/site3.css"
+}
+expect_red "CART coupon CSS moved to the conditionally-loaded site3.css" m_css_into_site3
 
 # ── must stay GREEN ─────────────────────────────────────────────────────
 echo

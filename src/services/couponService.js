@@ -104,7 +104,26 @@ async function resolveForRequest(req, priced, now) {
   const code = codeInSession(req);
   if (!code) return { ...NONE };
   const customerId = (req && req.session && req.session.customerId) || null;
-  return resolveCode(code, customerId, priced, now);
+  const state = await resolveCode(code, customerId, priced, now);
+
+  /* ⚠️ SELF-HEALING, AND IT HAD TO BE. apply() clears a NOT_FOUND code so
+     it cannot "re-explain itself on every page for the rest of the visit"
+     — but apply() is only one way a code reaches the session, and it is
+     not the way that matters.
+   *
+     resolveCode() swallows a lookup FAILURE and returns the no-coupon
+     shape, whose reason is null — NOT NOT_FOUND. So when the database
+     hiccups, apply()'s clearCode never fires and the code is wedged in the
+     session. Every later render then resolves it properly to NOT_FOUND and
+     prints "We don't recognise that code" on a cart where nothing has been
+     typed, forever, with no control to clear it.
+   *
+     Observed on the live site 2026-12-16: a code typed while the coupons
+     table did not yet exist stuck, and survived reloads. Clearing on the
+     READ path closes it, because the read happens on every page. */
+  if (state.reason === rules.REASONS.NOT_FOUND) clearCode(req);
+
+  return state;
 }
 
 /**

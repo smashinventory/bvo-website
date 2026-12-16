@@ -347,6 +347,20 @@ Coupon.findForRedemption = async () => ({ coupon: coupon(), usage: NO_USAGE });
   eq('no code in session -> amount 0',      none.amount,  0);
   eq('no code in session -> code null',     none.code,    null);
 
+  /* ⚠️ THE READ PATH CLEARS A DEAD CODE. Executed, because the comment in
+     apply() claiming this happens was true only of apply() — and a code
+     put in the session by a FAILED lookup never goes through apply()
+     again. It then re-explains itself on every page load forever. Seen
+     live 2026-12-16. */
+  Coupon.findForRedemption = async () => null;      // the code does not exist
+  const wedged = { session: { couponCode: 'GHOSTCODE' } };
+  const ghost  = await svc.resolveForRequest(wedged, plain1000, NOW);
+  eq('a dead code still reports NOT_FOUND once', ghost.reason, R.NOT_FOUND);
+  eq('...and is cleared from the session by the read itself',
+     svc.codeInSession(wedged), '');
+  const ghost2 = await svc.resolveForRequest(wedged, plain1000, NOW);
+  eq('so the next page load says nothing at all', ghost2.message, null);
+
   /* ⚠️ NEVER THROWS. A database hiccup while looking up a coupon must not
      take down the cart page or block a checkout: the customer pays full
      price, which is wrong in the safe direction. */
@@ -499,8 +513,38 @@ Coupon.findForRedemption = async () => ({ coupon: coupon(), usage: NO_USAGE });
   const site3Css  = read('public/css/site3.css');
   ok('coupon CSS is in the globally-loaded bundle', /co-sum-coupon/.test(bundleCss));
   ok('coupon CSS is in its source site.css too',    /co-sum-coupon/.test(siteCss));
-  ok('coupon CSS is NOT in the conditionally-loaded site3.css',
-     !/co-sum-coupon/.test(site3Css));
+
+  /* ⚠️ THE [hidden] RESET, AND WHY IT IS A GATE AND NOT A STYLE NICETY.
+   *
+     .co-sum-row sets display:flex, and an author display rule beats the UA
+     stylesheet's [hidden]{display:none}. Without an explicit reset the
+     hidden attribute on the coupon row is INERT, and the payment page
+     shows a live "Code -$0.00" to every customer who has no coupon. That
+     shipped and was caught on the live site 2026-12-16 by looking at the
+     rendered pixels — the page TEXT read identically either way, because
+     text extraction includes hidden nodes. A gate that read the markup
+     would have missed it too; this one reads the CSS that decides it.
+   *
+     Three sibling cases already exist (.gallery-lightbox[hidden],
+     .fm-arrow[hidden], .bb-topopts-row[hidden]), so this is a recurring
+     trap in this codebase rather than a one-off. */
+  ok('the coupon row has an explicit [hidden] reset, or its display:flex wins',
+     /\.co-sum-coupon\[hidden\]\s*\{[^}]*display\s*:\s*none/.test(bundleCss));
+  ok('...and the same reset is in site.css',
+     /\.co-sum-coupon\[hidden\]\s*\{[^}]*display\s*:\s*none/.test(siteCss));
+
+  /* ⚠️ THIS CHECK WAS WRONG AND IS NARROWED. It used to assert that NO
+     coupon CSS appears in site3.css, carried over from the MegaSale rule
+     that card styles must not live there because site3 is not loaded on
+     collections or products. But site3.css IS loaded on checkout — it is
+     where .co-sum-row itself lives — so the blanket claim was false and
+     would have blocked putting a checkout rule beside its siblings.
+   *
+     What actually matters is the CART classes: the cart page is styled
+     from the global pair, so a .cart-coupon rule in site3 would not reach
+     it. That, and only that, is asserted now. */
+  ok('cart coupon CSS is NOT in the conditionally-loaded site3.css',
+     !/cart-coupon/.test(site3Css));
 
   /* ══ Result ════════════════════════════════════════════════════════ */
   console.log(`\n${pass} checks passed, ${fails.length} failed.`);

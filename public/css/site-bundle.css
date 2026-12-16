@@ -366,3 +366,15 @@ p.section-title,p.newsletter-heading,p.product-title,p.cat-title{margin-top:0}p.
 .co-sum-coupon{color:#1b4a7a}
 .co-sum-coupon strong{font-weight:700;letter-spacing:.02em}
 .co-coupon{border-top:1px solid var(--border,#e8e4dc);margin-top:.5rem;padding-top:.7rem}
+
+/* ⚠️ THE [hidden] RESET IS LOAD-BEARING, NOT TIDINESS.
+   .co-sum-row sets display:flex (site3.css). An author display rule beats
+   the UA stylesheet's [hidden]{display:none}, so the hidden attribute on
+   the coupon row does NOTHING without this and the payment page shows a
+   live "Code -$0.00" line to every customer with no coupon. Observed on
+   the live site 2026-12-16 during the post-migration checkout test.
+   The same trap is already handled three times in this codebase:
+   .gallery-lightbox[hidden], .fm-arrow[hidden], .bb-topopts-row[hidden].
+   Specificity 0,2,0 beats .co-sum-row's 0,1,0, so this wins wherever it
+   is loaded from and does not need !important. */
+.co-sum-coupon[hidden]{display:none}
