@@ -5,12 +5,24 @@
 -- change a price. This table is inert until something reads it, and
 -- nothing reads it yet.
 --
--- ⚠️⚠️ RUN THIS STEP BY STEP IN THE SQL TAB, NOT VIA IMPORT, AND SELECT THE
--- DATABASE FIRST. The coupons migration failed on 2026-12-16 because Import
--- ran with information_schema as the session's active database and tried to
--- create the table inside it (#1044). phpMyAdmin reported success AND the
--- error in the same response. Click u222311468_BVO_website in the sidebar
--- and check the SQL tab header names it before running anything below.
+-- ✅ ALREADY RUN — 2026-12-16, via phpMyAdmin Import, against
+-- u222311468_BVO_website. 334 rows (167 + 167). Step 4 returned
+-- rows_total 334, quarters_loaded 2, counties_001_159 159,
+-- state_rate_excluded 4, rate_out_of_range 0, duplicate_code_periods 0.
+-- Step 5 spot-check confirmed 044/044A/060/060A/800/803/804/805.
+-- This file is now a record, not a to-do. Re-running Step 2 will fail on
+-- the existing table; that is expected.
+--
+-- ⚠️⚠️ SELECT THE DATABASE FIRST — the one thing that actually matters.
+-- The coupons migration failed earlier the same day with #1044 because the
+-- session's active database was information_schema, so CREATE TABLE tried
+-- to create inside it. phpMyAdmin reported success AND the error in the
+-- same response. Import itself was never the problem, and Import is what
+-- loaded this file (the two INSERTs are ~25,000 chars each — too much to
+-- type into the SQL tab's editor reliably). Before running anything:
+-- click u222311468_BVO_website in the sidebar and confirm the page header
+-- names it. On the Import page that header reads
+-- 'Importing into the database "u222311468_BVO_website"'.
 --
 -- ⚠️ NO INFORMATION_SCHEMA IN THIS FILE, for the same reason: SHOW and
 -- COUNT(*) are scoped to the current database by definition and cannot be

@@ -44,6 +44,15 @@
 
 <form method="POST" action="<%= isNew ? '/admin/coupons' : '/admin/coupons/' + coupon.id %>">
 
+  <%# ⚠️ WITHOUT THIS THE WHOLE FORM IS DEAD. src/middleware/csrf.js rejects
+      any admin POST that arrives without a matching _csrf, and the rejection
+      renders the generic "Your session may have expired" page — which reads
+      as a session problem, not a missing field. Shipped missing in 5a2ab1b;
+      no coupon could be created at all until 2026-12-16. res.locals.csrfToken
+      is set globally in server.js, so every admin form gets it for free and
+      there is no excuse for omitting it. %>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
   <div class="ce-card">
     <h2>The code</h2>
     <p class="ce-sub">
