@@ -1,0 +1,214 @@
+<%/* Admin — Coupon editor */%>
+<style>
+.ce-wrap{max-width:760px}
+.ce-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;gap:1rem;flex-wrap:wrap}
+.ce-head h1{font-size:1.3rem;font-weight:700;color:var(--navy);margin:0}
+.ce-card{background:#fff;border:1px solid var(--border-card);border-radius:10px;padding:1.5rem;margin-bottom:1.25rem}
+.ce-card h2{font-size:.95rem;font-weight:700;color:var(--navy);margin:0 0 .35rem}
+.ce-sub{font-size:.8rem;color:var(--text-muted);margin:0 0 1.1rem;line-height:1.55}
+.ce-row{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:.9rem}
+.ce-f{display:flex;flex-direction:column;gap:.3rem}
+.ce-f label{font-size:.82rem;font-weight:600;color:var(--navy)}
+.ce-f input,.ce-f select,.ce-f textarea{padding:.6rem .8rem;border:1.5px solid var(--border-card);border-radius:7px;font-size:.9rem;color:var(--navy);background:#fff;width:100%;box-sizing:border-box;font-family:inherit}
+.ce-f input:focus,.ce-f select:focus,.ce-f textarea:focus{outline:0;border-color:var(--navy)}
+.ce-f code{font-family:monospace}
+.ce-hint{font-size:.75rem;color:var(--text-muted);line-height:1.5}
+.ce-check{display:flex;align-items:flex-start;gap:.55rem;padding:.75rem;background:#faf9f6;border-radius:7px;margin-bottom:.9rem}
+.ce-check input{margin-top:.15rem;flex-shrink:0}
+.ce-check span{font-size:.82rem;color:var(--navy);line-height:1.5}
+.ce-foot{display:flex;gap:.6rem;align-items:center}
+.ce-rtable{width:100%;border-collapse:collapse;font-size:.82rem}
+.ce-rtable th{text-align:left;padding:.45rem .7rem;background:#f4f2ee;color:var(--navy);font-weight:600;border-bottom:1px solid var(--border-card)}
+.ce-rtable td{padding:.45rem .7rem;border-bottom:1px solid var(--border-card)}
+.ce-none{color:var(--text-muted);font-size:.85rem;margin:0}
+.adm-btn{display:inline-flex;align-items:center;gap:5px;padding:7px 16px;border-radius:6px;border:1px solid #d0cdc8;background:#fff;font-size:.8rem;font-weight:600;cursor:pointer;color:#333;text-decoration:none}
+.adm-btn:hover{border-color:#B8963A;color:#B8963A}
+.adm-btn--primary{background:#B8963A;border-color:#B8963A;color:#fff}
+.adm-btn--primary:hover{background:#a07c28;border-color:#a07c28;color:#fff}
+.adm-flash{padding:.65rem 1rem;border-radius:6px;margin-bottom:1.1rem;font-size:.85rem}
+.adm-flash--success{background:#e8f5e9;color:#1b5e20;border:1px solid #a5d6a7}
+.adm-flash--error{background:#fdecea;color:#b71c1c;border:1px solid #ef9a9a}
+@media(max-width:640px){.ce-row{grid-template-columns:1fr}}
+</style>
+
+<div class="ce-wrap">
+
+<% if (flash) { %>
+<div class="adm-flash adm-flash--<%= flash.type %>"><%- flash.msg %></div>
+<% } %>
+
+<div class="ce-head">
+  <h1><%= isNew ? 'New coupon' : 'Edit ' + coupon.code %></h1>
+  <a href="/admin/coupons" class="adm-btn">&larr; All coupons</a>
+</div>
+
+<form method="POST" action="<%= isNew ? '/admin/coupons' : '/admin/coupons/' + coupon.id %>">
+
+  <div class="ce-card">
+    <h2>The code</h2>
+    <p class="ce-sub">
+      Stored and matched in capitals, so <code>save10</code> and
+      <code>SAVE10</code> are the same code. A customer pasting it with a
+      stray space still works.
+    </p>
+
+    <div class="ce-row">
+      <div class="ce-f">
+        <label for="code">Code</label>
+        <input type="text" id="code" name="code" maxlength="40" required
+               style="font-family:monospace;text-transform:uppercase"
+               value="<%= coupon ? coupon.code : '' %>" placeholder="SPRING25">
+      </div>
+      <div class="ce-f">
+        <label for="campaign_name">Campaign</label>
+        <input type="text" id="campaign_name" name="campaign_name" maxlength="120"
+               value="<%= coupon && coupon.campaign_name || '' %>"
+               placeholder="Spring email, March 2027">
+        <span class="ce-hint">Groups codes in reporting. Not shown to customers.</span>
+      </div>
+    </div>
+
+    <div class="ce-row">
+      <div class="ce-f">
+        <label for="discount_type">Discount type</label>
+        <select id="discount_type" name="discount_type" required>
+          <option value="">— choose —</option>
+          <option value="percent" <%= coupon && coupon.discount_type === TYPES.PERCENT ? 'selected' : '' %>>Percent off (%)</option>
+          <option value="amount"  <%= coupon && coupon.discount_type === TYPES.AMOUNT  ? 'selected' : '' %>>Dollar amount off ($)</option>
+        </select>
+      </div>
+      <div class="ce-f">
+        <label for="discount_value">Value</label>
+        <input type="number" id="discount_value" name="discount_value" step="0.01" min="0" required
+               value="<%= coupon && coupon.discount_value != null ? coupon.discount_value : '' %>"
+               placeholder="10">
+        <span class="ce-hint">
+          Percentages are capped at <%= MAX_PCT %>%. A larger number is reduced
+          to <%= MAX_PCT %>% rather than rejected.
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="ce-card">
+    <h2>When it works</h2>
+    <p class="ce-sub">
+      Leave the dates blank to run from now until you pause it.
+      <strong>Only an active code can be used</strong> — a draft or paused
+      code is refused at checkout.
+    </p>
+
+    <div class="ce-row">
+      <div class="ce-f">
+        <label for="starts_at">Starts</label>
+        <input type="datetime-local" id="starts_at" name="starts_at"
+               value="<%= coupon && coupon.starts_at ? String(coupon.starts_at).slice(0,16).replace(' ','T') : '' %>">
+      </div>
+      <div class="ce-f">
+        <label for="ends_at">Valid through</label>
+        <input type="datetime-local" id="ends_at" name="ends_at"
+               value="<%= coupon && coupon.ends_at ? String(coupon.ends_at).slice(0,16).replace(' ','T') : '' %>">
+      </div>
+    </div>
+
+    <div class="ce-f" style="max-width:240px">
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        <% ['draft','active','paused','expired'].forEach(function(s){ %>
+        <option value="<%= s %>" <%= (coupon ? coupon.status : 'draft') === s ? 'selected' : '' %>><%= s %></option>
+        <% }); %>
+      </select>
+      <span class="ce-hint">
+        <%# ⚠️ Nothing flips a coupon to 'expired' automatically — there is
+            no job doing it. The end date is what actually stops a code
+            working; this status is for turning one off by hand. %>
+        Nothing sets this to expired on its own. The end date above is what
+        stops a code working; use <em>paused</em> to switch one off now.
+      </span>
+    </div>
+  </div>
+
+  <div class="ce-card">
+    <h2>Limits</h2>
+    <p class="ce-sub">Leave blank for no limit.</p>
+
+    <div class="ce-row">
+      <div class="ce-f">
+        <label for="min_subtotal">Minimum cart subtotal ($)</label>
+        <input type="number" id="min_subtotal" name="min_subtotal" step="0.01" min="0"
+               value="<%= coupon && coupon.min_subtotal != null ? coupon.min_subtotal : '' %>">
+        <span class="ce-hint">Measured against the whole cart, not just the items the code applies to.</span>
+      </div>
+      <div class="ce-f">
+        <label for="max_uses_total">Total uses</label>
+        <input type="number" id="max_uses_total" name="max_uses_total" step="1" min="0"
+               value="<%= coupon && coupon.max_uses_total != null ? coupon.max_uses_total : '' %>">
+        <span class="ce-hint">Counted on completed orders only, never on abandoned carts.</span>
+      </div>
+    </div>
+
+    <div class="ce-f" style="max-width:300px;margin-bottom:.9rem">
+      <label for="max_uses_per_customer">Uses per customer</label>
+      <input type="number" id="max_uses_per_customer" name="max_uses_per_customer" step="1" min="0"
+             value="<%= coupon && coupon.max_uses_per_customer != null ? coupon.max_uses_per_customer : '' %>">
+      <span class="ce-hint">
+        <%# An honest limitation, stated rather than hidden: a guest has no
+            identity to count against. %>
+        Only enforceable for signed-in customers &mdash; a guest checkout has
+        no account to count against.
+      </span>
+    </div>
+
+    <label class="ce-check">
+      <input type="checkbox" name="excludes_sale_items" value="0"
+             <%= coupon && !coupon.excludes_sale_items ? 'checked' : '' %>>
+      <span>
+        <strong>Let this code stack on sale items.</strong><br>
+        Off by default. Normally a MegaSale item is already marked down and
+        the code applies only to the rest of the cart. Tick this to let the
+        code come off sale items too.
+      </span>
+    </label>
+
+    <div class="ce-f">
+      <label for="notes">Internal notes</label>
+      <textarea id="notes" name="notes" rows="3"><%= coupon && coupon.notes || '' %></textarea>
+      <span class="ce-hint">Never shown to a customer.</span>
+    </div>
+  </div>
+
+  <div class="ce-foot">
+    <button type="submit" class="adm-btn adm-btn--primary">
+      <%= isNew ? 'Create coupon' : 'Save changes' %>
+    </button>
+    <a href="/admin/coupons" class="adm-btn">Cancel</a>
+  </div>
+</form>
+
+<% if (!isNew) { %>
+<div class="ce-card" style="margin-top:1.5rem">
+  <h2>Where it has been used</h2>
+  <p class="ce-sub">
+    What this campaign actually gave away. One row per completed order.
+  </p>
+  <% if (!redemptions.length) { %>
+    <p class="ce-none">Not used yet.</p>
+  <% } else { %>
+    <table class="ce-rtable">
+      <thead><tr><th>Order</th><th>When</th><th style="text-align:right">Discount</th><th style="text-align:right">Order total</th></tr></thead>
+      <tbody>
+      <% redemptions.forEach(function(r){ %>
+        <tr>
+          <td><a href="/admin/orders/<%= r.order_id %>"><%= r.order_number || ('#' + r.order_id) %></a></td>
+          <td><%= new Date(r.redeemed_at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) %></td>
+          <td style="text-align:right">&minus;$<%= (parseFloat(r.discount_applied)||0).toFixed(2) %></td>
+          <td style="text-align:right">$<%= (parseFloat(r.order_total)||0).toFixed(2) %></td>
+        </tr>
+      <% }); %>
+      </tbody>
+    </table>
+  <% } %>
+</div>
+<% } %>
+
+</div>

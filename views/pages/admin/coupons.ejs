@@ -1,0 +1,145 @@
+<%/* Admin — Coupons list */%>
+<style>
+.cp-toolbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;gap:1rem;flex-wrap:wrap}
+.cp-toolbar h1{font-size:1.35rem;font-weight:700;color:var(--navy);margin:0}
+.cp-card{background:#fff;border:1px solid var(--border-card);border-radius:10px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.cp-table{width:100%;border-collapse:collapse;font-size:.875rem}
+.cp-table th{background:#f4f2ee;font-weight:600;color:var(--navy);padding:.6rem .9rem;text-align:left;border-bottom:2px solid var(--border-card);white-space:nowrap}
+.cp-table td{padding:.65rem .9rem;border-bottom:1px solid var(--border-card);vertical-align:middle}
+.cp-table tr:last-child td{border-bottom:none}
+.cp-table tr:hover td{background:#faf9f6}
+.cp-code{font-family:monospace;font-weight:700;color:var(--navy);font-size:.92rem}
+.cp-campaign{font-size:.78rem;color:var(--text-muted)}
+.cp-num{text-align:right;white-space:nowrap}
+.cp-badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:20px;font-size:.72rem;font-weight:600;white-space:nowrap}
+.cp-badge--active{background:#e8f5e9;color:#2d7a2d}
+.cp-badge--draft{background:#f4f2ee;color:#888}
+.cp-badge--paused{background:#fff4e5;color:#8a5a00}
+.cp-badge--expired{background:#fdecea;color:#b71c1c}
+.cp-warn{font-size:.72rem;color:#b71c1c;display:block;margin-top:2px}
+.cp-actions{display:flex;align-items:center;gap:.4rem;justify-content:flex-end}
+.cp-empty{padding:3rem;text-align:center;color:var(--text-muted)}
+.cp-empty p{margin:0 0 1rem}
+.adm-btn{display:inline-flex;align-items:center;gap:5px;padding:7px 16px;border-radius:6px;border:1px solid #d0cdc8;background:#fff;font-size:.8rem;font-weight:600;cursor:pointer;color:#333;text-decoration:none;white-space:nowrap}
+.adm-btn:hover{border-color:#B8963A;color:#B8963A}
+.adm-btn--primary{background:#B8963A;border-color:#B8963A;color:#fff}
+.adm-btn--primary:hover{background:#a07c28;border-color:#a07c28;color:#fff}
+.adm-btn--sm{padding:.3rem .75rem;font-size:.78rem}
+.adm-flash{padding:.65rem 1rem;border-radius:6px;margin-bottom:1.1rem;font-size:.85rem}
+.adm-flash--success{background:#e8f5e9;color:#1b5e20;border:1px solid #a5d6a7}
+.adm-flash--error{background:#fdecea;color:#b71c1c;border:1px solid #ef9a9a}
+</style>
+
+<% if (flash) { %>
+<div class="adm-flash adm-flash--<%= flash.type %>"><%- flash.msg %></div>
+<% } %>
+
+<div class="cp-toolbar">
+  <h1>Coupons</h1>
+  <a href="/admin/coupons/new" class="adm-btn adm-btn--primary">
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    New coupon
+  </a>
+</div>
+
+<div class="cp-card">
+<% if (!coupons.length) { %>
+  <div class="cp-empty">
+    <p>No coupon codes yet.</p>
+    <a href="/admin/coupons/new" class="adm-btn adm-btn--primary">Create the first one</a>
+  </div>
+<% } else { %>
+  <table class="cp-table">
+    <thead>
+      <tr>
+        <th>Code</th><th>Discount</th><th>Runs</th><th>Status</th>
+        <th class="cp-num">Used</th><th class="cp-num">Given away</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+    <% coupons.forEach(function(c){
+         const pct   = c.discount_type === 'percent';
+         const val   = parseFloat(c.discount_value) || 0;
+         const used  = Number(c.times_used) || 0;
+         const given = parseFloat(c.total_given) || 0;
+         const cap   = Number(c.max_uses_total) || 0;
+         /* ⚠️ "EXPIRED" HERE IS COMPUTED FROM THE DATE, NOT READ FROM THE
+            STATUS COLUMN. Nothing moves a coupon to status 'expired' on
+            its own — there is no job for it — so a code past its end date
+            still reads 'active' in the table while the storefront
+            correctly refuses it. Showing the stored status alone would
+            have an owner staring at an "active" code that does not work.
+            The storefront's own rule is the same comparison. */
+         const past  = c.ends_at && new Date(c.ends_at) < now;
+         const soon  = cap > 0 && used >= cap;
+    %>
+      <tr>
+        <td>
+          <span class="cp-code"><%= c.code %></span>
+          <% if (c.campaign_name) { %><div class="cp-campaign"><%= c.campaign_name %></div><% } %>
+        </td>
+        <td>
+          <%= pct ? val + '% off' : '$' + val.toFixed(2) + ' off' %>
+          <% if (!c.excludes_sale_items) { %>
+            <div class="cp-campaign">stacks on sale items</div>
+          <% } %>
+        </td>
+        <td style="font-size:.8rem;color:var(--text-muted)">
+          <%= c.starts_at ? new Date(c.starts_at).toLocaleDateString('en-US',{month:'short',day:'numeric'}) : 'now' %>
+          &rarr;
+          <%= c.ends_at ? new Date(c.ends_at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : 'no end' %>
+        </td>
+        <td>
+          <span class="cp-badge cp-badge--<%= c.status %>"><%= c.status %></span>
+          <% if (past && c.status === STATUSES.ACTIVE) { %>
+            <span class="cp-warn">past its end date &mdash; not usable</span>
+          <% } %>
+          <% if (soon && c.status === STATUSES.ACTIVE) { %>
+            <span class="cp-warn">use limit reached</span>
+          <% } %>
+        </td>
+        <td class="cp-num">
+          <%= used %><% if (cap) { %> / <%= cap %><% } %>
+        </td>
+        <td class="cp-num">$<%= given.toFixed(2) %></td>
+        <td>
+          <div class="cp-actions">
+            <% if (c.status === STATUSES.ACTIVE) { %>
+              <button class="adm-btn adm-btn--sm" data-act="cpStatus"
+                      data-a1="<%= c.id %>" data-a2="paused">Pause</button>
+            <% } else if (c.status !== STATUSES.EXPIRED) { %>
+              <button class="adm-btn adm-btn--sm" data-act="cpStatus"
+                      data-a1="<%= c.id %>" data-a2="active">Activate</button>
+            <% } %>
+            <a href="/admin/coupons/<%= c.id %>" class="adm-btn adm-btn--sm">Edit</a>
+          </div>
+        </td>
+      </tr>
+    <% }); %>
+    </tbody>
+  </table>
+<% } %>
+</div>
+
+<%# ⚠️ data-act, NEVER inline onclick. Seventeen admin controls were dead
+    under CSP for a month in 2026 for exactly that reason — see the note in
+    views/partials/admin/action-dispatch.ejs. %>
+<script nonce="<%= cspNonce %>">
+Object.assign(window.BVO_ACTIONS, {
+  cpStatus: async (el, id, status) => {
+    const verb = status === 'paused' ? 'Pause' : 'Activate';
+    if (!confirm(verb + ' this coupon?\n\n' +
+        (status === 'paused'
+          ? 'Customers who try it will be told it is not available.'
+          : 'Customers will be able to use it immediately.'))) return;
+    const r = await fetch(`/admin/coupons/${id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status })
+    });
+    const d = await r.json();
+    if (d.ok) location.reload();
+    else alert('Could not change it: ' + d.error);
+  }
+});
+</script>

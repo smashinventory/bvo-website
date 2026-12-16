@@ -94,6 +94,11 @@ const deliveryLocation = require('../utils/deliveryLocation');
 const pricing = require('../utils/cartPricing');
 const tierService = require('../services/tierService');
 
+/* The ONE coupon resolver. Checkout must never compute a discount itself —
+   the cart page and this file have to produce the same figure, and the only
+   way to guarantee that is for both to call the same function. */
+const couponService = require('../services/couponService');
+
 /* ── Helpers ────────────────────────────────────────────────────── */
 
 function getCart(req) {
@@ -194,7 +199,25 @@ async function buyerTotal(cartItems, order) {
     sampleEligible: elig.eligible,
     tierPct: Number(order && order.tier_pct) || 0,
   };
-  return { subtotal: calcTotal(cartItems, opts), opts };
+  const subtotal = calcTotal(cartItems, opts);
+
+  /* ── The coupon, READ BACK OFF THE ORDER rather than re-resolved ──────
+   *
+   * Every caller of this helper is a page that DISPLAYS a figure, and the
+   * figure a checkout page must display is the one the order is actually
+   * priced at — not a fresh opinion formed a second later. The order's
+   * stored discount has already been checked against a live re-resolve in
+   * createSession, which is the place where getting it wrong costs money;
+   * repeating that work here would only create a second answer that could
+   * differ from the first.
+   *
+   * Same reasoning as tier_pct two lines up, and the same Number() for the
+   * same reason: MariaDB hands DECIMAL back as a string. */
+  const couponOff  = Math.max(0, Number(order && order.coupon_discount) || 0);
+  const couponCode = couponOff > 0 ? (order && order.coupon_code) || null : null;
+  const payable    = Math.round((subtotal - couponOff) * 100) / 100;
+
+  return { subtotal, opts, couponCode, couponOff, payable };
 }
 
 /** The shipping address of an ORDER, in the shape addressKey() wants.
@@ -657,6 +680,57 @@ exports.show = async (req, res) => {
     ? await CustomerAddress.mostRecent(req.session.customerId, 'shipping')
     : null;
 
+  /* ── Page 1's figures ────────────────────────────────────────────────
+   *
+   * ⚠️ RESOLVED ABOVE THE siteEvents.record CALL, NOT BETWEEN IT AND THE
+   * RENDER. gate_site_analytics asserts that begin_checkout sits with
+   * checkout-info rather than with the checkout-identify email gate, and it
+   * measures that by proximity in the source. Putting forty lines between
+   * the record and the render pushed them apart and turned that gate red —
+   * a brittle check, but its point is sound and this placement costs
+   * nothing. Keep new work for this page above the record call.
+   *
+   * ⚠️ COMPUTED HERE RATHER THAN BY buyerTotal(), because buyerTotal reads
+   * the FROZEN tier and the STORED coupon off an order — and on page 1
+   * there may be no order yet. So this is the one checkout surface that
+   * resolves both live. See the two comments below for why each half has
+   * to be live here and frozen everywhere after.
+   *
+   * Hoisted out of the inline IIFE it used to be: the coupon needs the
+   * priced cart the subtotal came from, and an expression that has to
+   * produce two values is a function, not an argument. */
+  const infoFigures = await (async () => {
+    const em = (customerRow && customerRow.email)
+            || (draft && draft.guest_email) || '';
+    const el = (SAMPLE_OFFER.ENABLED && em)
+      ? await SampleRedemption.isEligible(em, null)
+      : { eligible: false };
+    /* The LIVE tier here, deliberately: no order exists yet, so there
+       is no frozen rate to read. Page 1 showing retail and page 2
+       showing the discount is the same inconsistency the sample-offer
+       comment below warns about. */
+    const po = await tierService.priceOptsFor(req, el.eligible);
+    const subtotal = calcTotal(cart.items, po);
+
+    /* The LIVE coupon, for the same reason and with the same caveat. Once
+       saveInfo writes the order, every later page reads the STORED figure
+       instead — what is displayed after that point has to be what the card
+       will be charged, and only the order knows that. */
+    const st = await couponService.resolveForRequest(
+      req, pricing.priceCart(cart.items, po), new Date());
+    const off = st.applied ? Number(st.amount) || 0 : 0;
+
+    return {
+      subtotal,
+      couponCode:   off > 0 ? st.code : null,
+      couponOff:    off,
+      /* Accepted but worth nothing here — the Trade-member and all-on-sale
+         cases. The page says why rather than calling a real code invalid. */
+      couponNote:   (st.code && !st.applied) ? st.message : null,
+      payableTotal: Math.round((subtotal - off) * 100) / 100,
+    };
+  })();
+
   /* begin_checkout — recorded on checkout-info, the first step where the
      shopper has a cart and has committed to buying. NOT on checkout-identify,
      which is only an email gate and is reached by people who then leave. The
@@ -667,6 +741,7 @@ exports.show = async (req, res) => {
     value: (req.session.cart && req.session.cart.subtotal) || 0,
   });
   gaEvents.fromCart(req, 'begin_checkout', req.session.cart);
+
 
   res.render('pages/checkout-info', {
     pageTitle: 'Checkout | BathroomVanitiesOutlet.com',
@@ -688,19 +763,11 @@ exports.show = async (req, res) => {
        exactly the inconsistency that made this feel untrustworthy. If
        the address turns out to be already-redeemed, saveInfo rechecks
        with both halves and the figure corrects itself before payment. */
-    subtotal:  (await (async () => {
-      const em = (customerRow && customerRow.email)
-              || (draft && draft.guest_email) || '';
-      const el = (SAMPLE_OFFER.ENABLED && em)
-        ? await SampleRedemption.isEligible(em, null)
-        : { eligible: false };
-      /* The LIVE tier here, deliberately: no order exists yet, so there
-         is no frozen rate to read. Page 1 showing retail and page 2
-         showing the discount is the same inconsistency the sample-offer
-         comment above warns about. */
-      const po = await tierService.priceOptsFor(req, el.eligible);
-      return calcTotal(cart.items, po);
-    })()),
+    subtotal:     infoFigures.subtotal,
+    couponCode:   infoFigures.couponCode,
+    couponOff:    infoFigures.couponOff,
+    couponNote:   infoFigures.couponNote,
+    payableTotal: infoFigures.payableTotal,
     draft,
     errors:    flash.errors,
     old:       flash.old,
@@ -1076,14 +1143,37 @@ exports.saveInfo = async (req, res) => {
      * the same row and must agree. */
     const subtotal = calcTotal(cart.items, PRICE_OPTS);
 
+    /* ── The coupon, resolved HERE and nowhere else on this request ──────
+     *
+     * Resolved against the SAME priced cart the subtotal came from, so the
+     * discount can never be computed off a different basis than the figure
+     * it is subtracted from.
+     *
+     * ⚠️ orders.total = subtotal - coupon_discount, and `subtotal` STAYS
+     * PRE-COUPON. Every existing reader of orders.subtotal — the drift
+     * guard in createSession, the KPI reports, the refund maths — means
+     * "what the goods came to", and quietly redefining it to mean "after a
+     * coupon" would change all of them at once with nothing to catch it.
+     * The coupon lives in its own column and comes off the total.
+     *
+     * A code that resolves to nothing writes NULL/0.00, not the code with a
+     * zero: a stored code is a claim that money came off. */
+    const couponState = await couponService.resolveForRequest(
+      req, pricing.priceCart(cart.items, PRICE_OPTS), new Date());
+    const couponOff  = couponState.applied ? Number(couponState.amount) || 0 : 0;
+    const couponCode = couponOff > 0 ? couponState.code : null;
+    const payable    = Math.round((subtotal - couponOff) * 100) / 100;
+
     if (orderId) {
       await conn.query(
         `UPDATE orders
             SET ${cols.map(c => `${c} = ?`).join(', ')},
-                subtotal = ?, tax = ?, total = ?
+                subtotal = ?, tax = ?, total = ?,
+                coupon_code = ?, coupon_discount = ?
           WHERE id = ?`,
         [...cols.map(c => fields[c]),
-         subtotal.toFixed(2), 0, subtotal.toFixed(2),
+         subtotal.toFixed(2), 0, payable.toFixed(2),
+         couponCode, couponOff.toFixed(2),
          orderId]
       );
       await conn.query('DELETE FROM order_items WHERE order_id = ?', [orderId]);
@@ -1092,11 +1182,12 @@ exports.saveInfo = async (req, res) => {
         `INSERT INTO orders
            (order_number, customer_id, status, payment_status,
             subtotal, tax, total, customer_ip,
+            coupon_code, coupon_discount,
             tier_pct, tier_at_order,
             order_source, order_referrer,
             order_utm_campaign, order_utm_medium, order_utm_source,
             ${cols.join(', ')})
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${cols.map(() => '?').join(',')})`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${cols.map(() => '?').join(',')})`,
         [
           /* A throwaway placeholder, NOT a real order number. order_number
              is NOT NULL UNIQUE, so it cannot be left empty - and the real
@@ -1117,8 +1208,13 @@ exports.saveInfo = async (req, res) => {
              already applies, rather than needing a second one. */
           'pending',
           'draft',
-          subtotal.toFixed(2), 0, subtotal.toFixed(2),
+          subtotal.toFixed(2), 0, payable.toFixed(2),
           customerIp,
+          /* ⚠️ MUST MATCH THE UPDATE BRANCH ABOVE. Both branches write the
+             same row; a money column present in one and absent from the
+             other is the 2026-10-19 frozen-subtotal bug with a different
+             column name. */
+          couponCode, couponOff.toFixed(2),
           /* ⚠️ FROZEN HERE, READ BACK AT PAYMENT. The tier is a live
              calculation — a second order capturing, or a trade account
              crossing $20,000 mid-session, changes it between placing and
@@ -1278,12 +1374,19 @@ exports.deliveryPage = async (req, res) => {
   const order = await requireDraft(req, res);
   if (!order) return;
 
+  /* buyerTotal, not calcTotal: the delivery page used to show the
+     undiscounted figure while the stored order carried the discount. */
+  const dTot = await buyerTotal(cart.items, order);
+
   res.render('pages/checkout-delivery', {
     pageTitle: 'Delivery | BathroomVanitiesOutlet.com',
     metaDesc:  '', noindex: true,
-    /* buyerTotal, not calcTotal: the delivery page used to show the
-       undiscounted figure while the stored order carried the discount. */
-    cart, subtotal: (await buyerTotal(cart.items, order)).subtotal, order,
+    cart, subtotal: dTot.subtotal, order,
+    /* The same three figures on every checkout summary, all from the one
+       helper, so no page can show a discount the next page disagrees
+       with. */
+    couponCode: dTot.couponCode, couponOff: dTot.couponOff,
+    payableTotal: dTot.payable,
     errors: flash.errors,
     /* The acknowledgement sentence and the address label both depend on
        what they chose on page 1. A buyer with a forklift must not be
@@ -1366,13 +1469,20 @@ exports.paymentPage = async (req, res) => {
      page shows the summary and a Place Order button that completes it
      directly. Asking for a card to charge nothing is the thing that felt
      unprofessional. */
-  const { subtotal: paySubtotal } = await buyerTotal(cart.items, order);
+  const payTot = await buyerTotal(cart.items, order);
+  const paySubtotal = payTot.subtotal;
+  /* ⚠️ STILL THE SUBTOTAL, NOT THE COUPONED TOTAL. isFreeOrder routes to
+     completeFreeOrder, which writes subtotal = 0 — truthful for free
+     samples, a lie for goods a coupon paid for. See the note in
+     createSession; a 100%-off coupon is refused there, in the open. */
   const isFreeOrder = pricing.toCents(paySubtotal) === 0;
 
   res.render('pages/checkout-payment', {
     pageTitle: 'Payment | BathroomVanitiesOutlet.com',
     metaDesc:  '', noindex: true,
     cart, subtotal: paySubtotal, order, isFreeOrder,
+    couponCode: payTot.couponCode, couponOff: payTot.couponOff,
+    payableTotal: payTot.payable,
     /* NO checkoutError here. It belongs to page 1 - "We could not save
        your details" - and a stale one rendered above the card form telling
        a buyer a payment failed when none had been attempted. Page 1 sets
@@ -1612,6 +1722,15 @@ exports.createSession = async (req, res) => {
                discounted order would be refused at payment. The exact
                failure shape that cost orders 14-17. */
             tier_pct,
+            /* ⚠️ BOTH COUPON COLUMNS, and the comment above this query is
+               the reason. coupon_discount unselected is UNDEFINED, which
+               toCents() turns into 0 without throwing — so the re-check
+               below would compare the live coupon against 0, refuse every
+               couponed order at payment, and leave the buyer staring at
+               "Your order total changed" with no way to clear it. Exactly
+               the shape of the orders 14-17 failure. */
+            coupon_code, coupon_discount,
+            customer_id,
             ship_place_id, ship_address1, ship_address2,
             ship_city, ship_state, ship_zip
        FROM orders WHERE id = ? AND ${EDITABLE}`, [orderId]);
@@ -1682,7 +1801,8 @@ exports.createSession = async (req, res) => {
     tierPct: Number(order.tier_pct) || 0,
   };
 
-  const expected = pricing.priceCart(cart.items, PAY_OPTS).subtotal;
+  const pricedNow = pricing.priceCart(cart.items, PAY_OPTS);
+  const expected  = pricedNow.subtotal;
   if (pricing.toCents(expected) !== pricing.toCents(order.subtotal)) {
     /* Refuse rather than charge a figure the buyer has not seen. Nothing
        has been sent to Stripe at this point. */
@@ -1694,11 +1814,79 @@ exports.createSession = async (req, res) => {
     });
   }
 
+  /* ── The coupon, re-checked the same way the subtotal just was ────────
+   *
+   * ⚠️ RE-RESOLVED FROM THE ORDER'S OWN CODE, NOT FROM THE SESSION. The
+   * session is the buyer's side of the conversation and may have moved on
+   * — a code cleared in another tab, a different code typed since. What
+   * priced this order is orders.coupon_code, and that is what has to still
+   * be worth orders.coupon_discount before the card is touched.
+   *
+   * ⚠️ FAILS CLOSED. Any disagreement refuses the charge rather than
+   * guessing which figure is right. Both directions are wrong to charge:
+   *   · live value LOWER  → the buyer would be charged more than the page
+   *     showed them, which is the one outcome no checkout may ever produce
+   *   · live value HIGHER → the buyer overpays relative to the code they
+   *     hold, and finds out from their statement
+   * Nothing has been sent to Stripe at this point, so refusing costs a
+   * retry and nothing else. */
+  const storedOff = Number(order.coupon_discount) || 0;
+  if (order.coupon_code || storedOff > 0) {
+    const live = await couponService.resolveCode(
+      order.coupon_code, order.customer_id, pricedNow, new Date());
+    const liveOff = live.applied ? Number(live.amount) || 0 : 0;
+
+    if (pricing.toCents(liveOff) !== pricing.toCents(storedOff)) {
+      console.error('[checkout.createSession] coupon drift:',
+        { orderId, code: order.coupon_code, stored: storedOff,
+          live: liveOff, reason: live.reason });
+      return res.status(409).json({
+        ok: false,
+        error: 'Your discount code is no longer valid for this order. '
+             + 'Please review your cart and try again.',
+      });
+    }
+  }
+
+  /* The figure the card is actually charged, before tax. */
+  const payable = Math.round((Number(order.subtotal) - storedOff) * 100) / 100;
+
+  /* ⚠️ A COUPON MAY NOT CONSUME THE WHOLE ORDER. Stripe cannot authorise a
+     zero-amount PaymentIntent, so a 100%-off cart would fail inside the
+     Stripe call with an integration error the buyer cannot act on. Caught
+     here, explicitly, and said out loud — a code that covers everything is
+     a real thing the owner may issue, and it needs a human, not a crash.
+     couponRules already clamps the discount to the eligible base, so this
+     can only be reached at exactly 100%.
+
+     ⚠️ DELIBERATELY NOT ROUTED THROUGH completeFreeOrder. That path exists
+     for the free-sample case and writes `subtotal = 0, total = 0`, which
+     is truthful when the goods really are free and a LIE when a coupon
+     paid for them — it would erase what was sold and at what price. It
+     also bypasses the webhook, so the redemption would never be counted
+     and a single-use code would stay spendable. Sending a couponed order
+     down it is a bigger change than it looks; until it is built properly,
+     refusing in the open beats completing an order wrongly in silence.
+     Logged as an open item. */
+  if (pricing.toCents(payable) <= 0) {
+    console.error('[checkout.createSession] coupon covers the full order:',
+      { orderId, code: order.coupon_code, subtotal: order.subtotal, storedOff });
+    return res.status(409).json({
+      ok: false,
+      error: 'This code covers your whole order, so there is nothing left to '
+           + 'charge. Please contact us and we will complete it for you.',
+    });
+  }
+
   const session = await stripe.createCheckoutSession({
     orderId,
     orderNumber,
     /* The SAME options the stored subtotal was computed with. */
     priceOpts: PAY_OPTS,
+    /* Dollars, already verified against the order above. The service turns
+       it into a Stripe discount; it does NOT decide the figure itself. */
+    couponCode:     order.coupon_code || null,
+    couponDiscount: storedOff,
     /* REQUIRED for canConfirm. Page 3 has no email field - page 1 owns
        that fact - so without this the session's email is never set,
        canConfirm never turns true, and Place Order is permanently dead
@@ -2253,6 +2441,56 @@ async function handleSessionCompleted(sessionStub) {
     );
 
     if (upd.affectedRows === 0) return;   // replay — already handled
+
+    /* ── RECORD THE COUPON REDEMPTION ──────────────────────────────────
+     *
+     * ⚠️ HERE, AND ONLY HERE. The redemption row is what use limits count,
+     * so it must be written exactly once per order and only once the money
+     * is actually held. Writing it when the code was typed would let an
+     * abandoned cart consume a single-use code forever.
+     *
+     * Placed AFTER the affectedRows guard on purpose: that guard is what
+     * makes this handler idempotent, so a webhook redelivery returns above
+     * and never reaches this line. The unique key on
+     * coupon_redemptions.order_id is the second belt — INSERT IGNORE, so a
+     * row that somehow arrives twice records once rather than erroring
+     * inside a successful payment.
+     *
+     * Read back from the ORDER, never from a session: a webhook has no
+     * session, and the figure that matters is the one the card was charged
+     * at. Awaited rather than fire-and-forget — unlike the geocode below,
+     * an uncounted redemption is a code that can be spent again. */
+    try {
+      const [[paid]] = await conn.query(
+        `SELECT customer_id, coupon_code, coupon_discount
+           FROM orders WHERE id = ?`, [orderId]);
+
+      if (paid && paid.coupon_code) {
+        /* Stripe's own view of the discount, compared against ours. They
+           are set from the same figure, so a disagreement means the two
+           have diverged somewhere and the order needs a human — but the
+           payment has already succeeded, so this LOGS and does not throw. */
+        if (d.discount != null
+            && pricing.toCents(d.discount) !== pricing.toCents(paid.coupon_discount)) {
+          console.error('[checkout.webhook] coupon disagreement on order', orderId,
+            { code: paid.coupon_code, bvo: paid.coupon_discount, stripe: d.discount });
+        }
+
+        await couponService.recordIfAny({
+          orderId:     Number(orderId),
+          customerId:  paid.customer_id || null,
+          code:        paid.coupon_code,
+          amount:      paid.coupon_discount,
+          tierForgone: 0,
+        });
+      }
+    } catch (err) {
+      /* Never throws into the payment path. The money is held; a missing
+         redemption row undercounts a use limit, which is worth a loud log
+         and is not worth failing a paid order over. */
+      console.error('[checkout.webhook] coupon redemption failed for order',
+                    orderId, '—', err && err.message);
+    }
 
     /* Geocode the delivery address. Deliberately NOT awaited.
 

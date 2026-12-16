@@ -315,6 +315,9 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
   <%# BUMP THIS EVERY TIME site-bundle.css CHANGES. Without it the CDN and
       every returning visitor keep the previous file, so markup ships against
       a stylesheet that does not match it.
+        v=53 (2026-12-15) coupon field on the cart — .cart-coupon*,
+                          .summary-savings--coupon. Same placement rule as
+                          v=52: site.css AND the bundle, never site3.
         v=52 (2026-12-14) MegaSale — .card-price__sale--mega,
                           .card-save-badge--mega, .detail-price--mega,
                           .detail-save--mega, .detail-msrp-line,
@@ -397,7 +400,7 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
       rules. Without the bump a returning customer keeps the cached v=50
       and the new panels render unstyled — which looks like a broken page,
       not a missing stylesheet. %>
-  <link rel="stylesheet" href="/css/site-bundle.css?v=52">
+  <link rel="stylesheet" href="/css/site-bundle.css?v=53">
   <%# ── SECTION VISIBILITY, FROM THE OWNER'S BREAKPOINTS ─────────────
       "Visible on" offered All / Desktop / Mobile and was implemented as
       two rules hardcoded at 861px. There was no Tablet option because

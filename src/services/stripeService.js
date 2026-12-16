@@ -187,12 +187,60 @@ exports._internals = { buildLineItems, toCents };
  * @param {Array}  p.items        cart rows
  * @param {string} p.email        customer email
  * @param {string} p.returnUrl    absolute; must contain {CHECKOUT_SESSION_ID}
+ * @param {string} [p.couponCode]      the code, for the dashboard only
+ * @param {number} [p.couponDiscount]  DOLLARS off, already decided and
+ *                                     already stored in orders.coupon_discount
  *
  * @returns {{ ok: boolean, clientSecret?: string, sessionId?: string, error?: string }}
  */
 exports.createCheckoutSession = async (p) => {
   try {
+    /* ── The coupon, as a Stripe discount ─────────────────────────────────
+     *
+     * ⚠️ THIS SERVICE DOES NOT DECIDE THE AMOUNT. It is handed a figure the
+     * caller has already stored on the order and already re-verified
+     * against a live re-resolve. Same rule as priceOpts above: two opinions
+     * about a discount is how the cart and the charge diverge.
+     *
+     * ⚠️ A STRIPE COUPON OBJECT, NOT A REDUCED unit_amount. Reducing the
+     * line amounts cannot express an arbitrary dollar figure: Stripe bills
+     * unit_amount × quantity, so a line of qty 3 can only give up whole
+     * multiples of 3 cents, and an exact allocation of (say) $85 across
+     * mixed quantities is not generally reachable. The charge would land a
+     * cent or two off orders.total — small, invisible, and permanent.
+     * amount_off is applied by Stripe to the session total, which hits the
+     * figure exactly, and Stripe prorates it across the lines for
+     * automatic_tax on its own.
+     *
+     * ⚠️ IDEMPOTENCY KEYED ON ORDER + AMOUNT. A buyer who fails 3DS and
+     * retries re-enters this function; without the key every attempt would
+     * leave another Coupon object behind in the account. Keyed this way a
+     * retry at the same figure reuses the same coupon, and a genuinely
+     * different figure — the cart moved, so the order was re-priced —
+     * correctly gets its own. */
+    let discounts;
+    const couponOff = toCents(p.couponDiscount);
+    if (couponOff > 0) {
+      const coupon = await client().coupons.create({
+        amount_off: couponOff,
+        currency:   'usd',
+        duration:   'once',
+        /* What a human reconciling the payment sees next to the discount. */
+        name:       String(p.couponCode || 'Discount').slice(0, 40),
+        metadata: {
+          order_id:     String(p.orderId),
+          order_number: String(p.orderNumber || ''),
+          bvo_code:     String(p.couponCode || ''),
+        },
+      }, { idempotencyKey: `bvo_coupon_${p.orderId}_${couponOff}` });
+      discounts = [{ coupon: coupon.id }];
+    }
+
     const session = await client().checkout.sessions.create({
+      /* Omitted entirely when there is no coupon: Stripe rejects an empty
+         array, and `undefined` keys are dropped from the request. */
+      ...(discounts ? { discounts } : {}),
+
       mode: 'payment',
       ui_mode: 'elements',
 
@@ -461,12 +509,23 @@ exports.paymentDetailsFrom = (session) => {
     tdsFlow:   card.three_d_secure?.authentication_flow || null,
     tdsEci:    card.three_d_secure?.electronic_commerce_indicator || null,
 
+    /* amount_subtotal is the line items BEFORE discounts and tax, which is
+       exactly what orders.subtotal means — so a coupon does not change
+       this field, and must not. The discount lives in its own column and
+       comes off the total. */
     subtotal: session.amount_subtotal != null
       ? (session.amount_subtotal / 100).toFixed(2) : null,
     tax: session.total_details?.amount_tax != null
       ? (session.total_details.amount_tax / 100).toFixed(2) : null,
+    /* amount_total is subtotal − discount + tax: the figure actually
+       authorised. */
     total: session.amount_total != null
       ? (session.amount_total / 100).toFixed(2) : null,
+    /* What STRIPE thinks came off, so the caller can check it against what
+       BVO decided. Not used to set the figure — only to notice a
+       disagreement, which would mean the two have diverged. */
+    discount: session.total_details?.amount_discount != null
+      ? (session.total_details.amount_discount / 100).toFixed(2) : null,
     currency: session.currency || 'usd',
   };
 };

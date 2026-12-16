@@ -136,6 +136,29 @@
           <span>Shipping</span>
           <span class="free-label">FREE</span>
         </div>
+
+        <%# ⚠️ READ-ONLY, AND BEFORE THE TAX ROW. The order is priced and a
+            Stripe session already exists by the time this page renders —
+            there is deliberately no entry field here, only on the cart and
+            on checkout page 1. Changing the money underneath a live session
+            is how a buyer reaches "your order total changed" with no way
+            out of it.
+
+            Rendered from the order's STORED discount, then overwritten by
+            the change handler below from Stripe's own `t.discount`, exactly
+            as #sum-subtotal and #sum-tax are. The two are set from the same
+            figure; if they ever disagree the webhook logs it loudly.
+
+            `hidden` rather than absent when there is no coupon, so the
+            handler has a node to write into if Stripe ever reports a
+            discount this page did not expect — an absent row would make
+            that silent. %>
+        <% var _off = parseFloat(locals.couponOff) || 0; %>
+        <div class="co-sum-row co-sum-coupon" id="sum-coupon-row" <%= _off > 0 ? '' : 'hidden' %>>
+          <span>Code <strong id="sum-coupon-code"><%= locals.couponCode || '' %></strong></span>
+          <span class="free-label" id="sum-coupon">&minus;$<%= _off.toLocaleString('en-US',{minimumFractionDigits:2}) %></span>
+        </div>
+
         <%/* Tax starts as a dash and is filled by the checkout 'change'
              event once Stripe has an address to compute against. The row is
              rendered up front rather than injected so the summary does not
@@ -531,6 +554,27 @@
 
     if (t.subtotal != null) {
       document.getElementById('sum-subtotal').textContent = money(t.subtotal);
+    }
+
+    /* The coupon, from Stripe's own figure — same treatment as the subtotal
+       above and the tax below: the server rendered what the order stored,
+       and this replaces it with what Stripe will actually bill, so the
+       page cannot show one number while the card is charged another.
+
+       `t.discount` is part of the same totals object the shape comment
+       below enumerates. Shown only when it is non-zero: a "—$0.00" row
+       invites the question of what discount the customer is not getting. */
+    var discObj  = t.discount;
+    var discMinor = (discObj && discObj.minorUnitsAmount != null)
+      ? discObj.minorUnitsAmount : null;
+    var discRow  = document.getElementById('sum-coupon-row');
+    if (discRow && discMinor != null) {
+      if (discMinor > 0) {
+        document.getElementById('sum-coupon').textContent = '−' + money(discObj);
+        discRow.hidden = false;
+      } else {
+        discRow.hidden = true;
+      }
     }
 
     /* There is NO `t.tax`. The real shape, logged from a live session on

@@ -485,7 +485,62 @@ const money = n => '$' + Number(n || 0).toLocaleString('en-US',
 
         <div class="co-sum-row"><span>Subtotal</span><span><%= money(subtotal) %></span></div>
         <div class="co-sum-row"><span>Shipping</span><span>FREE</span></div>
-        <div class="co-sum-row co-sum-total"><span>Total</span><span><%= money(subtotal) %></span></div>
+
+        <%# ⚠️ EVERY FIGURE BELOW COMES FROM THE CONTROLLER, which got them
+            from one computation over one priced cart. This template does no
+            arithmetic of its own — a subtraction written here would be a
+            second opinion about the price, and the cart page, this page and
+            the charge have to agree by construction rather than by luck.
+
+            `locals.` on each, so a handler that renders this view without
+            them degrades to the un-couponed summary rather than throwing. %>
+        <% var _off = parseFloat(locals.couponOff) || 0; %>
+        <% if (_off > 0) { %>
+        <div class="co-sum-row co-sum-coupon">
+          <span>Code <strong><%= locals.couponCode %></strong></span>
+          <span>&minus;<%= money(_off) %></span>
+        </div>
+        <% } %>
+
+        <div class="co-sum-row co-sum-total">
+          <span>Total</span>
+          <span><%= money(locals.payableTotal != null ? payableTotal : subtotal) %></span>
+        </div>
+
+        <%# The code entry lives HERE as well as on the cart, by the owner's
+            choice: a buyer who has already started checkout should not have
+            to go back to the cart to use a code they were just sent.
+
+            Page 1 ONLY. Pages 2 and 3 show the code read-only, because by
+            then the order is priced and page 3 has a live Stripe session —
+            changing the money underneath one is how a buyer ends up staring
+            at "your order total changed" with no way to clear it. %>
+        <div class="cart-coupon co-coupon">
+          <% if (_off > 0) { %>
+            <button type="button" class="cart-coupon-remove" data-act="couponRemove">
+              Remove code
+            </button>
+          <% } else { %>
+            <label class="cart-coupon-label" for="coupon-code">Have a code?</label>
+            <div class="cart-coupon-row">
+              <input type="text" id="coupon-code" class="cart-coupon-input"
+                     placeholder="Enter code" autocomplete="off"
+                     value="<%= locals.couponCode || '' %>" maxlength="40">
+              <button type="button" class="cart-coupon-btn" data-act="couponApply">Apply</button>
+            </div>
+          <% } %>
+
+          <%# A real code that is worth nothing on THIS cart says so in
+              words — a Trade rate that already beats it, or a cart of only
+              sale items. The owner ruled out calling such a code invalid,
+              because it is not. %>
+          <% if (locals.couponNote) { %>
+          <p class="cart-coupon-msg" data-coupon-msg><%= couponNote %></p>
+          <% } else { %>
+          <p class="cart-coupon-msg" data-coupon-msg hidden></p>
+          <% } %>
+        </div>
+
         <p class="co-sum-note">Sales tax is calculated at the payment step.</p>
       </div>
     </aside>
@@ -902,3 +957,17 @@ const money = n => '$' + Number(n || 0).toLocaleString('en-US',
 })();
 </script>
 <% } %>
+
+<%# ── Coupon field behaviour ────────────────────────────────────────────
+    The SAME partial the cart page includes. Page 1 is the only checkout
+    step with a live field: pages 2 and 3 show the code read-only, because
+    by then the order is priced and page 3 has a live Stripe session.
+
+    Appended AFTER the Places block above, which is wrapped in its own
+    conditional on mapsKey — this must sit OUTSIDE that conditional, or the
+    coupon field would be dead for any visitor rendered without a Maps key.
+
+    (And no literal EJS close-tag in this comment: writing one here ends
+     the comment early and the rest of it renders as page text. Cost one
+     compile failure to learn.) %>
+<%- include('../partials/coupon-field') %>

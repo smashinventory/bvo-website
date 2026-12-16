@@ -180,6 +180,54 @@
       </p>
       <% } %>
 
+      <%# ── Coupon code ────────────────────────────────────────────────
+          On the cart page, where the subtotal is already in view and a
+          code that does nothing costs the customer nothing to discover.
+          Owner's choice (2026-12-14) over putting it on the last
+          checkout step, where a customer holding a code would have to
+          get through address and delivery before finding out.
+
+          ⚠️ `coupon` IS ALWAYS AN OBJECT, never undefined — couponService
+          returns a stable shape whether or not a code is in session, so
+          this block never has to guard for its absence. `locals.coupon`
+          only for the handlers that render this view without it. %>
+      <% var _cp = locals.coupon || { code: null, applied: false, amount: 0, message: null }; %>
+
+      <% if (_cp.applied) { %>
+      <div class="summary-savings summary-savings--coupon">
+        <span class="savings-label">Code <strong><%= _cp.code %></strong></span>
+        <span>&minus;$<%= _cp.amount.toLocaleString('en-US',{minimumFractionDigits:2}) %></span>
+      </div>
+      <% } %>
+
+      <div class="cart-coupon">
+        <% if (_cp.applied) { %>
+          <button type="button" class="cart-coupon-remove" data-act="couponRemove">
+            Remove code
+          </button>
+        <% } else { %>
+          <label class="cart-coupon-label" for="coupon-code">Have a code?</label>
+          <div class="cart-coupon-row">
+            <input type="text" id="coupon-code" class="cart-coupon-input"
+                   placeholder="Enter code" autocomplete="off"
+                   value="<%= _cp.code || '' %>" maxlength="40">
+            <button type="button" class="cart-coupon-btn" data-act="couponApply">Apply</button>
+          </div>
+        <% } %>
+
+        <%# ⚠️ THE EXPLANATION IS THE POINT. A valid code that is worth
+            nothing on THIS cart — a Trade member whose rate already beats
+            it, or a cart of only sale items — says so in words. The owner
+            ruled out calling such a code "invalid", because it is not,
+            and telling a trade customer otherwise is how you earn a phone
+            call. %>
+        <% if (_cp.message) { %>
+        <p class="cart-coupon-msg <%= _cp.applied ? 'is-ok' : '' %>" data-coupon-msg><%= _cp.message %></p>
+        <% } else { %>
+        <p class="cart-coupon-msg" data-coupon-msg hidden></p>
+        <% } %>
+      </div>
+
       <div class="summary-row summary-total">
         <span>Total</span>
         <%# sampleSubtotal, NOT cart.subtotal: cart.subtotal is recalc()'s
@@ -189,7 +237,14 @@
             answer and passes it here. Falling back to cart.subtotal
             keeps the row rendering if this view is reached from a
             handler that does not supply it. %>
-        <span>$<%= (parseFloat(locals.sampleSubtotal != null ? sampleSubtotal : cart.subtotal)||0).toLocaleString('en-US',{minimumFractionDigits:2}) %></span>
+        <%# payableTotal is the subtotal with the coupon already taken off,
+            computed by the controller from the SAME priced cart. Falling
+            back to the un-couponed figure keeps this row rendering for any
+            handler that does not supply it. %>
+        <span>$<%= (parseFloat(
+              locals.payableTotal != null ? payableTotal
+            : locals.sampleSubtotal != null ? sampleSubtotal
+            : cart.subtotal) || 0).toLocaleString('en-US',{minimumFractionDigits:2}) %></span>
       </div>
 
       <p class="summary-note">Taxes calculated at checkout</p>
@@ -279,3 +334,9 @@
   </div><!-- /cart-layout -->
   <% } %>
 </div>
+
+<%# ── Coupon field behaviour ────────────────────────────────────────────
+    Lives in the partial, not here. The checkout summary carries the same
+    field, and two copies of "what happens when a code is typed" is one
+    copy too many — see the partial's header. %>
+<%- include('../partials/coupon-field') %>

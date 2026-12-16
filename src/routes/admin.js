@@ -9,6 +9,7 @@ const pagesCtrl     = require('../controllers/pagesController');
 const menusCtrl     = require('../controllers/menusController');
 const ordersCtrl    = require('../controllers/ordersController');
 const returnsCtrl   = require('../controllers/returnsController');
+const couponsCtrl   = require('../controllers/couponsController');
 const emailTplCtrl  = require('../controllers/emailTemplatesController');
 const jmvCtrl       = require('../controllers/jmvReportsController');
 const wcCtrl        = require('../controllers/wcReportsController');
@@ -164,6 +165,17 @@ router.post('/orders/:id/log-contact',              outreachCtrl.logContact);
 router.post('/orders/:orderId/returns',             returnsCtrl.openReturn);
 
 /* ── Returns ─────────────────────────────────────────────────── */
+// ── Coupons ──────────────────────────────────────────────────────────
+// Create, edit, pause. No delete route exists, deliberately: a redemption
+// row points at a coupon and the FK is ON DELETE RESTRICT, so retiring a
+// code is a status change, never a deletion.
+router.get ('/coupons',             couponsCtrl.list);
+router.get ('/coupons/new',         couponsCtrl.form);
+router.post('/coupons',             couponsCtrl.save);
+router.get ('/coupons/:id',         couponsCtrl.form);
+router.post('/coupons/:id',         couponsCtrl.save);
+router.post('/coupons/:id/status',  couponsCtrl.setStatus);
+
 router.get ('/returns',              returnsCtrl.list);
 router.post('/returns/:id/approve',  returnsCtrl.approve);
 router.post('/returns/:id/deny',     returnsCtrl.deny);

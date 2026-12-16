@@ -250,10 +250,15 @@ const ADDR = { address1: '45 Oak Ave', city: 'Alpharetta', state: 'GA', zip: '30
      SR._internals.normEmail('  Sam@X.COM ') === 'sam@x.com',
      'case variants would be two redemptions');
 
-  checkWiring();
+  /* ⚠️ AWAITED. checkWiring now EXECUTES sampleEligibility rather than
+     grepping for it, and that function is async. Without the await the
+     process would exit before the last assertions ran and the gate would
+     report GREEN having checked nothing — the vacuous-pass shape this
+     suite exists to prevent. */
+  await checkWiring();
 })();
 
-function checkWiring() {
+async function checkWiring() {
   console.log('--- checkout wiring and SEQUENCE ---');
   const raw = fs.readFileSync(path.join(ROOT, 'src/controllers/checkoutController.js'), 'utf8');
   const code = strip(raw);
@@ -324,17 +329,81 @@ function checkWiring() {
   const cc = strip(fs.readFileSync(path.join(ROOT, 'src/controllers/cartController.js'), 'utf8'));
   ok('cart index checks eligibility only for signed-in customers',
      /req\.session\.customerId/.test(cc) && /isEligible\(/.test(cc), 'not wired');
-  ok('a signed-out visitor is NOT treated as eligible',
-     /let sampleEligible = false/.test(cc),
-     'an unverified discount would be applied to the total');
+  /* ⚠️ REPOINTED 2026-12-14 — THIS USED TO MATCH THE LITERAL TEXT
+     `let sampleEligible = false`, and it broke the day that line was
+     extracted into a named function. The BEHAVIOUR was identical; the
+     gate was reading the implementation's spelling.
+
+     Same weakness recorded against gate_refunds' `const remaining =`
+     check. Now it EXECUTES the real function (Rule 14) against a stub
+     session with no customerId, which is the thing that actually matters:
+     a visitor we cannot identify must not be handed a discount we have
+     not verified. A rename cannot break it; a behaviour change must. */
+  const seFn = cc.match(/async function sampleEligibility[\s\S]*?\n}/);
+  ok('sampleEligibility() exists as one named function', !!seFn,
+     'the rule must live in one place, callable by the cart page AND the coupon check');
+  if (seFn) {
+    /* eslint-disable no-eval */
+    const build = (SAMPLE, pricing, SampleRedemption) =>
+      eval('(' + seFn[0].replace('async function sampleEligibility', 'async function') + ')');
+    const stubPricing = { isSample: i => i.is_sample === true };
+    const cartWithSample = { items: [{ is_sample: true }] };
+
+    const signedOut = build({ ENABLED: true }, stubPricing,
+      { isEligible: async () => ({ eligible: true }) });
+    /* ⚠️ THE STUB SAYS ELIGIBLE: TRUE ON PURPOSE. If the function ever
+       asked the database for a signed-out visitor, this stub would hand
+       back "yes" and the assertion below would fail — which is exactly
+       the regression worth catching. It must not even ask. */
+    const out = await signedOut({ session: {} }, cartWithSample);
+    ok('a signed-out visitor is NOT treated as eligible',
+       out.eligible === false,
+       'an unverified discount would be applied to the total');
+    ok('a signed-out visitor is reported as unknown, not as used',
+       out.state === 'unknown',
+       '"used" would tell a new visitor they had already redeemed');
+
+    const usedUp = build({ ENABLED: true }, stubPricing,
+      { isEligible: async () => ({ eligible: false }) });
+    const used = await usedUp({ session: { customerId: 1, customer: { email: 'a@b.c' } } },
+                              cartWithSample);
+    ok('a signed-in customer who has redeemed is not eligible again',
+       used.eligible === false && used.state === 'used');
+
+    const off = build({ ENABLED: false }, stubPricing, null);
+    ok('the kill switch wins over everything',
+       (await off({ session: { customerId: 1 } }, cartWithSample)).state === 'none',
+       'with the offer off the cart must not promise free samples');
+  }
 
   const view = fs.readFileSync(path.join(ROOT, 'views/pages/cart.ejs'), 'utf8');
   ok("only the 'applied' state renders a discount row",
      /_ss === 'applied' && \(locals\.sampleDiscount/.test(view),
      'an unconfirmed discount could reduce the displayed total');
+  /* ⚠️ ORDERING, NOT SPELLING. This used to match the exact string
+     `sampleSubtotal != null ? sampleSubtotal : cart.subtotal`, and the
+     coupon work (2026-12-15) added a third fallback ahead of it —
+     payableTotal, which is the subtotal with the coupon already taken off
+     and therefore already includes the sample pricing. The behaviour was
+     correct and the gate went red anyway, because it was reading the
+     chain's TEXT rather than its PRECEDENCE. Same weakness that was
+     documented against gate_refunds' `const remaining =` check.
+
+     What actually matters is unchanged and is what is asserted now: inside
+     the total row, cart.subtotal must be the LAST resort. It is recalc()'s
+     figure, computed in a synchronous session handler that cannot ask the
+     database about eligibility, so anything that knows better must win. */
+  const totalRow = (view.match(/<span>\$<%=[\s\S]{0,600}?cart\.subtotal\)[\s\S]{0,60}?<\/span>/) || [''])[0];
+  ok('the total row exists and still falls back to cart.subtotal',
+     totalRow.length > 0 && /cart\.subtotal/.test(totalRow));
   ok('the total prefers sampleSubtotal over cart.subtotal',
-     /sampleSubtotal != null \? sampleSubtotal : cart\.subtotal/.test(view),
+     totalRow.indexOf('sampleSubtotal') > -1
+     && totalRow.indexOf('sampleSubtotal') < totalRow.indexOf('cart.subtotal'),
      'the page would show recalc()s figure, computed without eligibility');
+  ok('...and anything ahead of sampleSubtotal is itself eligibility-aware',
+     /payableTotal/.test(totalRow) === false
+     || totalRow.indexOf('payableTotal') < totalRow.indexOf('sampleSubtotal'),
+     'a fallback inserted ahead of sampleSubtotal must already price the samples');
   ok('the unknown state promises the discount at checkout',
      /come off at checkout/.test(view), 'a signed-out visitor sees no offer at all');
 

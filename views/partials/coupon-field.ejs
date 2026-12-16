@@ -1,0 +1,89 @@
+<%#
+  ── Coupon field behaviour, for every storefront surface that has one ──
+
+  ⚠️ ONE COPY, INCLUDED TWICE. This lived inline in cart.ejs until the
+  checkout summary grew the same field. Copying it into the second page
+  would have been two implementations of "what happens when a code is
+  typed", and the second one is the one that silently stops matching the
+  first — the same failure the three copies of the subtotal formula caused,
+  at a smaller scale. Both pages include this file; neither owns it.
+
+  ⚠️ A NONCE'D INLINE SCRIPT WITH ITS OWN LISTENERS, NOT data-act. The
+  BVO_ACTIONS dispatcher is included by the ADMIN layout only
+  (views/layouts/admin.ejs) — the storefront has no such registry, so a
+  data-act attribute on a public page is a dead control. The markup carries
+  data-act purely as a stable hook for these listeners; nothing dispatches
+  on it.
+
+  ⚠️ NO INLINE onclick=. CSP blocks it, and seventeen admin controls were
+  silently dead for a month in 2026 for exactly that reason.
+
+  Requires in scope: cspNonce. Expects the including page to have rendered
+  [data-coupon-msg], #coupon-code, and the two data-act hooks. Every one of
+  those lookups is null-guarded, so a page that includes this without the
+  markup is inert rather than broken.
+%>
+<script nonce="<%= cspNonce %>">
+(function () {
+  var msgEl = document.querySelector('[data-coupon-msg]');
+
+  function say(text, ok) {
+    if (!msgEl) return;
+    msgEl.textContent = text || '';
+    msgEl.hidden = !text;
+    msgEl.classList.toggle('is-ok', !!ok);
+  }
+
+  async function post(url, body) {
+    var r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    });
+    return r.json();
+  }
+
+  var applyBtn = document.querySelector('[data-act="couponApply"]');
+  var input    = document.getElementById('coupon-code');
+
+  async function apply() {
+    var code = (input && input.value || '').trim();
+    /* Validate before posting: an empty submit should say so inline, not
+       make a round trip to be told the same thing. */
+    if (!code) { say('Enter a code first.', false); if (input) input.focus(); return; }
+
+    applyBtn.disabled = true;
+    applyBtn.textContent = 'Checking…';
+    try {
+      var d = await post('/cart/coupon', { code: code });
+      /* ⚠️ RELOAD ONLY WHEN THE TOTAL ACTUALLY CHANGED. A code worth $0 —
+         a tier that already beats it, a cart of only sale items — keeps
+         its explanation on screen instead of a reload that would wipe it
+         and leave the customer staring at an unchanged total with no
+         reason given. */
+      if (d.ok) { location.reload(); return; }
+      say(d.message || 'That code could not be applied.', false);
+    } catch (e) {
+      say('Could not check that code. Please try again.', false);
+    } finally {
+      applyBtn.disabled = false;
+      applyBtn.textContent = 'Apply';
+    }
+  }
+
+  if (applyBtn) applyBtn.addEventListener('click', apply);
+  if (input) input.addEventListener('keydown', function (e) {
+    /* Enter submits. The field is not inside a <form> — the summary panel
+       is not one — so without this the key does nothing and the customer
+       assumes the field is broken. */
+    if (e.key === 'Enter') { e.preventDefault(); apply(); }
+  });
+
+  var removeBtn = document.querySelector('[data-act="couponRemove"]');
+  if (removeBtn) removeBtn.addEventListener('click', async function () {
+    removeBtn.disabled = true;
+    try { await post('/cart/coupon/remove'); location.reload(); }
+    catch (e) { removeBtn.disabled = false; say('Could not remove the code.', false); }
+  });
+})();
+</script>

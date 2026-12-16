@@ -182,7 +182,30 @@ const money = n => '$' + Number(n || 0).toLocaleString('en-US',
         <% }); %>
         <div class="co-sum-row"><span>Subtotal</span><span><%= money(subtotal) %></span></div>
         <div class="co-sum-row"><span>Curbside delivery</span><span>FREE</span></div>
-        <div class="co-sum-row co-sum-total"><span>Total</span><span><%= money(subtotal) %></span></div>
+
+        <%# READ-ONLY from here. The order is priced by the time this page
+            renders, and what is shown has to be what the card will be
+            charged — so these come from the controller's buyerTotal(),
+            which reads the order's STORED discount. No arithmetic in the
+            template: a subtraction written here is a second opinion about
+            the price.
+
+            No entry field on this step, by design. The cart page and
+            checkout page 1 both carry one; changing the money after the
+            order is priced is how a buyer ends up at "your order total
+            changed" with nothing they can do about it. %>
+        <% var _off = parseFloat(locals.couponOff) || 0; %>
+        <% if (_off > 0) { %>
+        <div class="co-sum-row co-sum-coupon">
+          <span>Code <strong><%= locals.couponCode %></strong></span>
+          <span>&minus;<%= money(_off) %></span>
+        </div>
+        <% } %>
+
+        <div class="co-sum-row co-sum-total">
+          <span>Total</span>
+          <span><%= money(locals.payableTotal != null ? payableTotal : subtotal) %></span>
+        </div>
         <p class="co-sum-note">Sales tax is calculated at the payment step.</p>
       </div>
     </aside>

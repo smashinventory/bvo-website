@@ -9,6 +9,7 @@ const pricing = require('../utils/cartPricing');
 const tierService = require('../services/tierService');
 const SAMPLE  = require('../config/sampleOffer');
 const saleDiscount = require('../config/saleDiscount');
+const coupons     = require('../services/couponService');
 const SampleRedemption = require('../models/SampleRedemption');
 /* First-party behaviour events. Recorded here rather than from the browser
    because an ad-blocker cannot drop a server-side insert, and because this
@@ -60,6 +61,34 @@ function stripBundleGroup(cart, bundleId) {
   });
 }
 
+
+/* ── Free-sample eligibility, as one function ───────────────────────
+   Extracted 2026-12-14 when the coupon endpoint needed the same answer.
+
+   ⚠️ IT HAD TO BE EXTRACTED RATHER THAN COPIED. The coupon handler re-
+   prices the cart to judge a code, and pricing needs the sample flag; a
+   second copy of this rule would let the cart page and the coupon check
+   disagree about whether two samples are free, which lands as a discount
+   that changes when you type a code.
+
+   Returns BOTH the boolean and the display state, because index() needs
+   the state ('applied' | 'used' | 'unknown' | 'none') for its note and
+   the boolean for pricing, and deriving one from the other at the call
+   site is how they drift.
+
+   Signed out returns false: eligibility is a database question about an
+   email we do not have, and showing an unverified discount is how a cart
+   promises $0.00 and a card gets charged $19.98. */
+async function sampleEligibility(req, cart) {
+  if (!SAMPLE.ENABLED) return { eligible: false, state: 'none' };
+  if (!cart.items.some(i => pricing.isSample(i))) return { eligible: false, state: 'none' };
+  if (!req.session.customerId) return { eligible: false, state: 'unknown' };
+
+  const who = req.session.customer || {};
+  const e = await SampleRedemption.isEligible(who.email, null);
+  return { eligible: e.eligible, state: e.eligible ? 'applied' : 'used' };
+}
+
 /* ── GET /cart ──────────────────────────────────────────────────── */
 exports.index = async (req, res, next) => {
   try {
@@ -82,24 +111,9 @@ exports.index = async (req, res, next) => {
        this from the typed address as well as the email, because the rule
        is one per email AND one per mailing address and the address does
        not exist yet at this point. */
-    let sampleEligible = false;
-    let sampleState    = 'unknown';
-    /* The kill switch, checked first. With the offer off the cart must
-       not say "your first 2 come off at checkout", because they will
-       not - that promise is what made the broken checkout feel
-       dishonest rather than merely broken. 'none' renders no note. */
-    if (!SAMPLE.ENABLED) {
-      sampleState = 'none';
-    } else if (cart.items.some(i => pricing.isSample(i))) {
-      if (req.session.customerId) {
-        const who = req.session.customer || {};
-        const e = await SampleRedemption.isEligible(who.email, null);
-        sampleEligible = e.eligible;
-        sampleState    = e.eligible ? 'applied' : 'used';
-      }
-    } else {
-      sampleState = 'none';
-    }
+    const _se = await sampleEligibility(req, cart);
+    const sampleEligible = _se.eligible;
+    const sampleState    = _se.state;
 
     /* ⚠️ priceOptsFor, NOT a bare { sampleEligible }. It resolves the
        customer's tier and returns the SAME opts object the checkout and
@@ -109,7 +123,19 @@ exports.index = async (req, res, next) => {
     const priced = pricing.priceCart(cart.items, priceOpts);
     /* Rendered figures come from the SAME call that priced the cart, not
        from cart.subtotal, which was computed without eligibility. */
+    /* ⚠️ RESOLVED FROM THE CODE IN SESSION, NEVER FROM A STORED AMOUNT.
+       The cart can change between page loads — items added, a sale
+       expiring — and a stored discount would be stale in whichever
+       direction nobody checked. One indexed lookup, always current. */
+    const coupon = await coupons.resolveForRequest(req, priced);
+
     res.render('pages/cart', {
+      coupon,
+      /* What the customer actually pays. The coupon comes off the
+         already-priced subtotal; priceCart does not know about coupons and
+         deliberately never will — it prices LINES, and a coupon is a
+         cart-level instrument. */
+      payableTotal: Math.max(0, Math.round((priced.subtotal - coupon.amount) * 100) / 100),
       /* Named, not anonymous: "Platinum Trade - 15%" beats an unexplained
          deduction, which generates a support email instead of a sale. */
       tier: priceOpts._tier,
@@ -429,4 +455,44 @@ exports.remove = (req, res) => {
     if (err) console.error('[cart/remove] session save error:', err.message);
     res.redirect('/cart');
   });
+};
+
+/* ── POST /cart/coupon ──────────────────────────────────────────────
+   Apply a typed code.
+
+   ⚠️ THE CART IS RE-PRICED BEFORE THE CODE IS JUDGED. A coupon's value
+   depends on what is in the cart right now — which lines are on sale,
+   what the tier is worth — so judging it against a stale price is how a
+   customer gets told their code is worth $0 when it is not.
+
+   Always 200 with a JSON body. A code that does nothing is not an HTTP
+   error; it is a normal outcome with an explanation, and the page needs
+   the explanation more than it needs a status code. */
+exports.applyCoupon = async (req, res) => {
+  try {
+    const cart = getCart(req);
+    const { eligible: sampleEligible } = await sampleEligibility(req, cart);
+    const priceOpts = await tierService.priceOptsFor(req, sampleEligible);
+    const priced = pricing.priceCart(cart.items, priceOpts);
+
+    const result = await coupons.apply(req, req.body && req.body.code, priced);
+
+    return res.json({
+      ok:      result.ok,
+      message: result.message,
+      reason:  result.reason,
+      amount:  (result.state && result.state.amount) || 0,
+      code:    (result.state && result.state.code) || null,
+    });
+  } catch (err) {
+    console.error('[cart.applyCoupon]', err);
+    /* Fails to NO coupon, never to a wrong one. */
+    return res.status(500).json({ ok: false, message: 'Could not check that code. Please try again.' });
+  }
+};
+
+/* ── POST /cart/coupon/remove ───────────────────────────────────── */
+exports.removeCoupon = (req, res) => {
+  coupons.clearCode(req);
+  return res.json({ ok: true });
 };

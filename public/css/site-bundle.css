@@ -337,3 +337,32 @@ p.section-title,p.newsletter-heading,p.product-title,p.cat-title{margin-top:0}p.
 .detail-save--mega{background:#b02a1e;color:#fff}
 .detail-msrp-line{font-size:.82rem;color:var(--muted,#787063);margin:.35rem 0 0;line-height:1.5}
 .card-mega-flag{position:absolute;top:.5rem;left:.5rem;background:#b02a1e;color:#fff;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;padding:2px 7px;border-radius:4px;z-index:2;pointer-events:none}
+
+
+/* ── Coupon field on the cart (2026-12-15) ─────────────────────────────────
+   ⚠️ IN site.css AND site-bundle.css, NOT site3.css. Same reason recorded
+   against the MegaSale rules yesterday: site3 is loaded conditionally and
+   the cart is not one of the pages that gets it. Edit both, bump ?v=. */
+.cart-coupon{padding:.85rem 0 .25rem;border-top:1px solid var(--border,#e8e4dc);margin-top:.6rem}
+.cart-coupon-label{display:block;font-size:.78rem;font-weight:600;color:var(--color-navy,#182840);margin-bottom:.4rem}
+.cart-coupon-row{display:flex;gap:.45rem}
+.cart-coupon-input{flex:1;min-width:0;padding:.55rem .7rem;border:1.5px solid var(--border,#e8e4dc);border-radius:6px;font-size:.85rem;color:var(--color-navy,#182840);background:#fff;text-transform:uppercase}
+.cart-coupon-input:focus{outline:0;border-color:var(--color-navy,#182840)}
+.cart-coupon-btn{flex-shrink:0;padding:.55rem 1rem;border:1.5px solid var(--color-navy,#182840);border-radius:6px;background:var(--color-navy,#182840);color:#fff;font-size:.82rem;font-weight:700;cursor:pointer}
+.cart-coupon-btn:hover:not(:disabled){background:#243d60}
+.cart-coupon-btn:disabled{opacity:.6;cursor:default}
+.cart-coupon-remove{background:0 0;border:0;padding:0;font-size:.78rem;color:var(--muted,#787063);text-decoration:underline;cursor:pointer}
+.cart-coupon-remove:hover{color:var(--color-navy,#182840)}
+/* ⚠️ THE DEFAULT IS THE EXPLANATORY TONE, NOT AN ERROR TONE. Most messages
+   here are "your code is valid but worth nothing on this cart" — amber,
+   not red, because the customer has done nothing wrong. */
+.cart-coupon-msg{font-size:.76rem;line-height:1.45;margin:.45rem 0 0;color:#8a5a00}
+.cart-coupon-msg.is-ok{color:#2d6a2d}
+.summary-savings--coupon{background:#eef4fb;border:1px solid #b9d2ec;color:#1b4a7a}
+
+/* Coupon on the CHECKOUT summaries (cart-coupon above covers the cart page).
+   Added with the coupon work, 2026-12-15. Lives here and in site.css — NOT
+   in site3.css, which is loaded conditionally and never on these pages. */
+.co-sum-coupon{color:#1b4a7a}
+.co-sum-coupon strong{font-weight:700;letter-spacing:.02em}
+.co-coupon{border-top:1px solid var(--border,#e8e4dc);margin-top:.5rem;padding-top:.7rem}
