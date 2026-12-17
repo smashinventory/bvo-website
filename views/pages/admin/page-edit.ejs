@@ -198,13 +198,22 @@
         <% if (!isNew) { %>
         <div class="pe-card" style="background:#fff8f8;border-color:#f5c6c6">
           <h2 style="color:#b71c1c">Danger Zone</h2>
-          <form method="POST" action="/admin/pages/<%= _p.id %>/delete"
-                data-act="noop" data-on="submit" data-confirm="Delete this page? This cannot be undone.">
-            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-            <button type="submit" class="adm-btn adm-btn--danger" style="width:100%;justify-content:center">
-              Delete Page
-            </button>
-          </form>
+          <%# ⚠️ THE BUTTON IS HERE, ITS FORM IS NOT — AND MUST NOT BE.
+              Same defect as model-edit.ejs, verified in the live DOM on
+              2026-12-17: this button used to sit in its own nested
+              <form action=".../delete">, which the HTML parser discards
+              outright. document.forms held only the logout form and the
+              editor form, and this button's .form resolved to
+              "/admin/pages/1" — the SAVE endpoint. "Delete Page" saved the
+              page. The "This cannot be undone" confirm never appeared,
+              because the element carrying it did not exist, so the button
+              looked inert rather than wrong.
+              The form now lives after the editor form closes, bound by id.
+              Do not move it back inside. %>
+          <button type="submit" form="pgDeleteForm"
+                  class="adm-btn adm-btn--danger" style="width:100%;justify-content:center">
+            Delete Page
+          </button>
         </div>
         <% } %>
 
@@ -213,6 +222,16 @@
 
   </form>
 </div>
+
+<%# The delete form, deliberately OUTSIDE the editor form — see the comment
+    on the button in the Danger Zone above. %>
+<% if (!isNew) { %>
+<form id="pgDeleteForm" method="POST" action="/admin/pages/<%= _p.id %>/delete"
+      data-act="noop" data-on="submit"
+      data-confirm="Delete this page? This cannot be undone.">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+</form>
+<% } %>
 
 <!-- Quill CDN (loaded nonce-free via strict-dynamic) -->
 <link rel="stylesheet" href="/css/vendor/quill.snow.1.3.7.css">

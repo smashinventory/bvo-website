@@ -353,28 +353,145 @@ check('every POST form carries a _csrf hidden input',
       + dead.join('\n      ')
     : '');
 
-/* ⚠️ WARNING, NOT A FAILURE — deliberately.
- * A form nested inside another form is invalid HTML and browsers DROP the
- * inner one, so its buttons silently act on the outer form instead. That is
- * the same silent-death class this gate exists for, and it arguably belongs
- * in the failure list. It is a warning because the instances below predate
- * this gate, sit in files unrelated to the change that prompted it, and
- * fixing them means re-testing those editors' save and delete paths. Turning
- * this into a hard failure is the right end state once they are cleared —
- * do not instead delete the check. */
-if (nested.length) {
-  console.log(`\n  \x1b[33m⚠ ${nested.length} nested <form> tag(s) — invalid HTML; `
-            + `browsers drop the inner form, so its buttons submit the OUTER `
-            + `one:\x1b[0m`);
-  nested.forEach((n) => console.log(`      ${n}`));
-  console.log('');
-}
+/* ⚠️ A HARD FAILURE SINCE 2026-12-17, and it was a warning for exactly one
+ * day before that.
+ * A nested form is not merely invalid HTML — the parser DISCARDS the inner
+ * <form> start tag, and the inner </form> closes the OUTER form. The inner
+ * form's buttons therefore become submit buttons of the outer form, and any
+ * data-confirm on the inner form never fires because that element does not
+ * exist. This was confirmed in the live DOM, not inferred from the spec:
+ * model-edit.ejs and page-edit.ejs each had a Danger Zone delete button whose
+ * .form resolved to the SAVE endpoint. Pressing "Delete Page" saved the page.
+ * Both are fixed by moving the form outside the editor form and binding the
+ * button with form="<id>". A new nested form would reintroduce exactly that,
+ * so this fails rather than warns. */
+check('no nested <form> tags',
+  nested.length === 0,
+  `A nested form is dropped by the parser; its buttons submit the OUTER form `
+  + `instead, and its data-confirm never fires. Move it outside the enclosing `
+  + `form and bind the button with form="<id>" — see model-edit.ejs for the `
+  + `pattern:\n      ` + nested.join('\n      '));
 
 check('no unclosed <form> tags',
   unclosed.length === 0,
   `An unclosed form makes the body scan read to end-of-file, which can make `
   + `a tokenless form look protected by a token belonging to a later form:\n      `
   + unclosed.join('\n      '));
+
+/* ── 3b. form="<id>" bindings actually resolve ──────────────────────────
+ * The fix for the nested forms above moves each delete form out of the
+ * editor form and reconnects the button with form="<id>". That binding is
+ * silent when it breaks: a button whose form attribute names a form that
+ * does not exist is not an error, it is simply a button that submits
+ * nothing. Renaming the form's id, or wrapping it in an EJS branch the
+ * button is not wrapped in, would restore the original symptom — a Delete
+ * button that does not delete — with no sign in the markup. */
+console.log('\n── 3b. form="<id>" bindings resolve ──');
+
+const danglingBindings = [];
+let bindings = 0;
+
+for (const file of files) {
+  const rel = path.relative(ROOT, file);
+  const src = stripNonMarkup(fs.readFileSync(file, 'utf8'));
+
+  /* Every id="..." that sits on a <form> tag in this view. */
+  const formIds = new Set(
+    (src.match(/<form\b[^>]*>/gi) || [])
+      .map((t) => (t.match(/\bid\s*=\s*["']([^"']+)["']/) || [])[1])
+      .filter(Boolean)
+  );
+
+  /* Every form="..." on a button or input. */
+  const re = /<(?:button|input)\b[^>]*\bform\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    bindings++;
+    if (!formIds.has(m[1])) {
+      danglingBindings.push(
+        `${rel}:${src.slice(0, m.index).split('\n').length}  form="${m[1]}" — no <form id="${m[1]}"> in this view`
+      );
+    }
+  }
+}
+
+check('every form="<id>" binding points at a form in the same view',
+  danglingBindings.length === 0,
+  `A control bound to a form that does not exist submits NOTHING, silently:\n      `
+  + danglingBindings.join('\n      '));
+
+/* ⚠️ THE MIRROR CHECK, AND IT TOOK TWO WRONG TRIES TO STATE CORRECTLY.
+ * The check above catches a binding pointing at a form that is not there.
+ * This catches the reverse: a form that nothing can submit.
+ *
+ *   Draft 1 asserted `bindings >= 2` — a global count. Deleting page-edit's
+ *   form= attribute left the count at 2 codebase-wide, so the gate stayed
+ *   GREEN while "Delete Page" became an inert button. A count is not an
+ *   invariant.
+ *
+ *   Draft 2 asserted that every form id must be referenced elsewhere in its
+ *   own file. That went red against three innocent forms: #newsletterForm is
+ *   driven from public/js/site.js, which a file-local scan cannot see, and
+ *   #tradeForm simply has an unused id. Neither is broken — both have their
+ *   own submit button inside them and submit perfectly well. An unused id is
+ *   untidy, not a defect.
+ *
+ * The real invariant is narrower: a form containing NO submit control of its
+ * own can only ever be submitted from outside, so it must be named by a
+ * form="<id>" binding. That is exactly the shape of mgDeleteForm and
+ * pgDeleteForm, and exactly what breaks if a button loses its form=. */
+const unsubmittable = [];
+
+for (const file of files) {
+  const rel = path.relative(ROOT, file);
+  const raw = fs.readFileSync(file, 'utf8');
+  const stripped = stripNonMarkup(raw);
+
+  for (const form of formsIn(raw)) {
+    if (!isPost(form.attrs)) continue;
+
+    /* A <button> with no type attribute defaults to type="submit". */
+    const hasOwnSubmit =
+      /<button\b(?![^>]*\btype\s*=\s*["'](?:button|reset)["'])[^>]*>/i.test(form.own) ||
+      /<input\b[^>]*\btype\s*=\s*["'](?:submit|image)["']/i.test(form.own);
+    if (hasOwnSubmit) continue;
+
+    const id = (form.attrs.match(/\bid\s*=\s*["']([^"']+)["']/) || [])[1];
+
+    /* ⚠️ NO ID — SKIP IT, and that is a real limit, not an oversight.
+       A form with no id cannot be targeted by form="<id>" at all, so if it
+       has no submit button it must be driven by script walking the DOM.
+       cart-drawer.ejs does exactly that: .cd-qty-form holds only
+       type="button" controls and its quantity changes go through fetch().
+       Flagging it would be wrong. */
+    if (!id) continue;
+
+    /* The id must be mentioned somewhere other than the form's own tag —
+       a form="<id>" attribute, or getElementById/querySelector in a script.
+       Searching the RAW source, not the stripped copy, because
+       products.ejs drives #csvImportForm and #bulkForm from inline
+       <script> blocks that stripNonMarkup blanks out. An earlier draft
+       searched the stripped copy and reported both as dead. */
+    const hits = (raw.match(
+      new RegExp(id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')
+    ) || []).length;
+
+    if (hits <= 1) {
+      unsubmittable.push(
+        `${rel}:${form.line}  <form id="${id}"> has no submit control inside it, `
+        + `and "${id}" appears nowhere else — nothing can submit it`
+      );
+    }
+  }
+}
+
+check('every POST form can be submitted by something',
+  unsubmittable.length === 0,
+  `A form with no submit button inside it, and no control bound to it from `
+  + `outside, can never be submitted. This is what a Danger Zone delete `
+  + `button looks like after it loses its form="<id>" attribute — the button `
+  + `goes inert and the form becomes dead weight, with nothing visibly `
+  + `wrong:\n      ` + unsubmittable.join('\n      '));
 
 /* ── 4. the specific regression that caused this gate ──────────────────── */
 console.log('\n── 4. the coupon admin, specifically ──');

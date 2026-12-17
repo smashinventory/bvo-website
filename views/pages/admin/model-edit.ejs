@@ -348,11 +348,20 @@ const prefillKey   = prefillModel ? (prefillModel + '||' + prefillBrand) : '';
         <p class="me-card-title" style="color:#c00">Danger Zone</p>
         <p class="me-hint">Removes this management record. The model line will revert to auto-ranking on the homepage.</p>
         <div class="me-delete-zone">
-          <form method="POST" action="/admin/models/<%= mg.id %>/delete"
-                data-act="noop" data-on="submit" data-confirm="Remove management record for <%= mg.model_name %>? This model will revert to automatic ranking.">
-            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-            <button type="submit" class="adm-btn adm-btn--danger" style="width:100%">Remove Model Group</button>
-          </form>
+          <%# ⚠️ THE BUTTON IS HERE, ITS FORM IS NOT — AND MUST NOT BE.
+              This button used to sit inside its own <form action=".../delete">
+              nested within the main editor form above. Nested forms are invalid
+              HTML: the parser DISCARDS the inner <form> start tag and the inner
+              </form> closes the OUTER form instead. Verified in the live DOM on
+              2026-12-17 — document.forms held only the logout form and the
+              editor form, and this button's .form resolved to action
+              "/admin/models/2", the SAVE endpoint. Clicking "Remove Model
+              Group" silently SAVED the record. The data-confirm never fired
+              either, because the element carrying it did not exist.
+              The form now lives after the editor form closes and is bound by
+              id. Do not move it back inside. %>
+          <button type="submit" form="mgDeleteForm"
+                  class="adm-btn adm-btn--danger" style="width:100%">Remove Model Group</button>
         </div>
       </div>
       <% } %>
@@ -361,6 +370,17 @@ const prefillKey   = prefillModel ? (prefillModel + '||' + prefillBrand) : '';
   </div><!-- /me-layout -->
 
 </form>
+
+<%# The delete form, deliberately OUTSIDE the editor form — see the comment
+    on the button in the Danger Zone above. Empty of visible content; the
+    button up in the sidebar submits it via form="mgDeleteForm". %>
+<% if (!isNew) { %>
+<form id="mgDeleteForm" method="POST" action="/admin/models/<%= mg.id %>/delete"
+      data-act="noop" data-on="submit"
+      data-confirm="Remove management record for <%= mg.model_name %>? This model will revert to automatic ranking.">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+</form>
+<% } %>
 
 <script nonce="<%= cspNonce %>" src="/js/admin-seo.js"></script>
 <script nonce="<%= cspNonce %>">
