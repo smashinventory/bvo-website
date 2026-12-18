@@ -690,5 +690,61 @@ ok('the media column height is capped',
    /\.deals-offer-media\{[^}]*max-height/.test(styleBlock),
    'the master image is 3500x3500 and will set the banner height otherwise');
 
+/* ⚠️ WS2, 2026-12-18 — ADMISSION AND LABELLING.
+   Two checks, not a new gate file. They live here because this gate already
+   owns /collections/sale.
+
+   What they guard is a CLAIM MADE TO A CUSTOMER, not a logic worry. The page
+   mixes two populations: real markdowns and wide-MSRP-gap items. A MegaSale
+   badge on the second kind says "reduced" about something that isn't, which
+   is the dishonesty the WS2 decision was taken to remove. */
+section('16. WS2 — real markdowns are admitted, and labelled as such');
+
+/* saleRule is already required at the top of this file. */
+const saleDiscount = require('../src/config/saleDiscount');
+
+/* Admission. Executed, not matched: the clause must be the SQL the cart's
+   own rule exports, so the page admits exactly what the cart discounts. */
+ok('the Deals page admits an active sale rule in its own right',
+   saleRule.SALE_WHERE.includes(saleDiscount.ACTIVE_SALE_SQL),
+   'a SKU with a real markdown reaches /collections/sale only if it also '
+   + 'happens to clear the MSRP-gap threshold or is hand-picked');
+
+/* ⚠️ THE PLACEHOLDER CONTRACT. Both callers bind exactly [frac]; the sale
+   clause compares against NOW() in the database and binds nothing. One extra
+   ? here would silently shift the threshold onto the wrong column. */
+ok('SALE_WHERE still takes exactly one bound parameter',
+   (saleRule.SALE_WHERE.match(/\?/g) || []).length === 1,
+   'collectionsController and sitemapController both pass [frac]');
+
+/* Labelling. The badge must key off the sale RULE. is_deal is a hand-pick
+   that admits WITHOUT discounting, so a badge wired to it would promise a
+   markdown on an item that has none. */
+const sale = (row) => saleDiscount.priceBlock(row, 1000, 1500, new Date('2026-12-18T12:00:00Z'));
+
+ok('a hand-picked item with no sale rule gets NO MegaSale block',
+   sale({ is_deal: 1 }) === null,
+   'is_deal admits to the page; it does not mean "marked down"');
+ok('a wide-MSRP-gap item with no sale rule gets NO MegaSale block',
+   sale({ compare_price: 1500, price: 1000 }) === null,
+   'the gap is a standing margin, not a markdown');
+ok('an item with a live sale rule DOES get one',
+   (sale({ sale_discount_type: 'percent', sale_discount_value: 20 }) || {}).pct === 20);
+ok('an EXPIRED sale rule does not',
+   sale({ sale_discount_type: 'percent', sale_discount_value: 20,
+          sale_ends_at: '2026-01-01T00:00:00Z' }) === null,
+   'a lapsed markdown must stop claiming to be one');
+
+/* ⚠️ The Deals page hand-writes its own SQL and so bypasses Product.js,
+   where saleDiscount.attach normally runs. Without the attach call the
+   template's `product._sale` is undefined and the MegaSale treatment cannot
+   render AT ALL on this page — every markdown would appear in the plain
+   treatment, indistinguishable from a gap item. Found 2026-12-18. */
+const ctrl = fs.readFileSync(
+  path.join(__dirname, '..', 'src/controllers/collectionsController.js'), 'utf8');
+ok('the Deals branch attaches the sale rule to its rows',
+   /saleDiscount\.attach\(\s*pool\s*\)/.test(ctrl),
+   'without this the badge is dead on this page regardless of the data');
+
 console.log('\n' + (fail ? 'RED  ' : 'GREEN') + '  ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

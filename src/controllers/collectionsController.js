@@ -315,6 +315,20 @@ exports.show = async (req, res, next) => {
       });
       const pool = Array.isArray(saleRows[0]) ? saleRows[0] : saleRows;
 
+      /* ⚠️ WITHOUT THIS THE MEGASALE TREATMENT CANNOT RENDER HERE.
+         collection.ejs gates the "Extra N% off" block on `product._sale`,
+         which saleDiscount.attach puts there — and attach is called in
+         src/models/Product.js, which THIS BRANCH DOES NOT USE. The Deals
+         page hand-writes its own SQL (the Rule 18 caller named in the
+         comments above), so it selects saleDiscount.COLUMNS and then
+         renders them as nothing.
+         Survivable until 2026-12-18, because no row carried a sale rule.
+         The moment the WS2 clause admits real markdowns, a marked-down SKU
+         would sit on the page in the plain treatment — visually identical
+         to a wide-MSRP-gap item, which is the exact confusion this
+         workstream exists to remove. */
+      saleDiscount.attach(pool);
+
       /* ── SIDEBAR FACETS ──────────────────────────────────────────────
          Brand, Type, Size and Price, on the owner's instruction
          (2026-10-21). The page carried Price Range alone before — not a

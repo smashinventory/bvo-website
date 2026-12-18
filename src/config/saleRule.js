@@ -24,6 +24,11 @@
 'use strict';
 
 /* The shipped threshold: 37.5% off MSRP. */
+/* The sale rule's SQL half. Imported rather than restated so the Deals page
+   admits exactly the rows the cart charges a markdown on. saleDiscount
+   requires nothing, so there is no cycle. */
+const saleDiscount = require('./saleDiscount');
+
 const DEFAULT_DEALS_FRAC = 0.375;
 
 /**
@@ -37,10 +42,31 @@ const DEFAULT_DEALS_FRAC = 0.375;
  * zero and MariaDB returns NULL rather than erroring, so the row would
  * vanish with nothing to show why.
  */
+/* ⚠️ THREE WAYS IN SINCE 2026-12-18 (WS2), and the first one is new.
+   Until now the page mixed a real signal (is_deal, a hand-pick) with a
+   proxy (the MSRP-MAP gap), and a SKU carrying an actual markdown reached
+   the page only if it happened to clear the gap threshold as well. The
+   sale rule is now admitted in its own right.
+
+     active sale rule   a REAL markdown, live right now   ← new
+     is_deal = 1        the owner ticked the box
+     gap >= threshold   kept: a $400 saving off MSRP is real money
+
+   Owner decision 2026-12-14: keep all three and LABEL the difference. The
+   honesty problem was never that the page listed wide-gap items; it was
+   that nothing told the customer which was which. A label fixes that and
+   costs nothing, whereas dropping the gap clause would delete inventory
+   from a URL with indexed history (#365, #366) and risk an empty page.
+
+   ⚠️ STILL EXACTLY ONE PLACEHOLDER. ACTIVE_SALE_SQL binds nothing — its
+   window is compared against NOW() in the database — so both callers
+   (collectionsController and sitemapController) still pass [frac] and
+   nothing about their call sites changes. */
 const SALE_WHERE = `
   p.is_active = 1
   AND (
-    p.is_deal = 1
+    ${saleDiscount.ACTIVE_SALE_SQL}
+    OR p.is_deal = 1
     OR (
       p.compare_price IS NOT NULL
       AND p.compare_price > 0
