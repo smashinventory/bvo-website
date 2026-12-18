@@ -1,5 +1,7 @@
 # SESSION HANDOFF — written 2026-10-21, late
 
+> Read first and completely when picking up mid-scope. Context that has been expensively rebuilt between sessions before — do not re-derive or re-litigate it.
+
 **If you are a new session picking this up mid-scope, read this file first
 and completely before touching anything or answering anything.** The owner
 has lost several days to context being rebuilt badly between sessions. Do

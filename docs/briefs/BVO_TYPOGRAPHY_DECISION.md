@@ -1,5 +1,7 @@
 # BVO Typography — the decision, and why it keeps coming undone
 
+> The typography decision — Georgia headings, system-ui body — settled 2026-09-24, and why it keeps coming undone.
+
 **Decided 2026-09-24 by Sam. Status: settled.**
 
     Headings   Georgia

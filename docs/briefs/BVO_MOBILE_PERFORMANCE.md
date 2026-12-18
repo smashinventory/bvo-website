@@ -1,5 +1,7 @@
 # Mobile homepage performance — what was actually done
 
+> What was actually done to mobile homepage performance, sourced from the commit record and the measurements quoted in those commits.
+
 *Written 2026-10-14. Sources: the commit record, the measurements quoted in
 those commits, and `REVERT_NOTES_2026-09-23.md`.*
 

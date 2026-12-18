@@ -1,5 +1,7 @@
 # BVO — Top 10 opportunities from Search Console, GA4 and Clarity
 
+> Top 10 opportunities read off Search Console, GA4 and Clarity on 2026-11-29. Ranked by consequence times likelihood of improvement, not by effort.
+
 **Pulled 2026-11-29.** Every figure below was read off the live dashboards on
 that date, not estimated. Where a cause is named, it was confirmed in the
 codebase; where it was not, the item says so.

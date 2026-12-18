@@ -1,5 +1,7 @@
 # BVO Checkout — Multi-Page Specification
 
+> Specification for the multi-page checkout, superseding the single-page version. Nothing here is approved for implementation.
+
 **Status:** specification. Nothing here is approved for implementation.
 **Written:** 2026-09-26
 **Supersedes:** the single-page checkout at `views/pages/checkout.ejs`

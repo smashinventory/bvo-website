@@ -1,5 +1,7 @@
 # BVO full-site QA checklist — everything short of checkout
 
+> Full-site QA checklist, everything short of pressing Pay. Every item is something this codebase has broken before, or something whose failure is silent.
+
 Written 2026-10-24. Scope: every customer-facing and admin function except
 completing a payment. Checkout **page behaviour** is in scope; pressing Pay
 is not.

@@ -1,5 +1,7 @@
 # Trade Program Terms — DRAFT for review
 
+> Draft Trade Program Terms. Not published and not wired in; needs an owner read and a lawyer's check before it replaces the live version.
+
 **Status: DRAFT. Not published, not wired in. For the owner to review and
 for a lawyer to check before it replaces `trade-terms-2026-10-21`.**
 

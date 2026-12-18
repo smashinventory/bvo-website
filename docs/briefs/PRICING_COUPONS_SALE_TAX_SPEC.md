@@ -1,5 +1,7 @@
 # Pricing: coupons, true sale, GA tax — SPEC
 
+> The four pricing workstreams: true per-SKU sale, the sale page onto real markdowns, coupons, and the self-maintained Georgia tax table.
+
 Written 2026-12-14. **Design only. No code written. Nothing approved yet.**
 
 Owner decisions captured 2026-12-14 are marked ✅. Open questions are marked ❓

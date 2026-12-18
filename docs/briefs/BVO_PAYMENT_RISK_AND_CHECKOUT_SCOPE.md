@@ -1,5 +1,7 @@
 # BVO — Payment Risk & Checkout Scope
 
+> Approved payment-risk and checkout scope. Owner decisions are recorded inline and dated; a dated decision is not to be relitigated.
+
 **Status:** approved scope, nothing built unless a line says BUILT.
 **Opened:** 2026-09-26
 **Owner decisions:** recorded inline, dated. Do not relitigate a dated decision.

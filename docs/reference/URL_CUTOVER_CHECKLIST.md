@@ -1,5 +1,7 @@
 # URL cutover checklist — Shopify → Node.js
 
+> The technical sequence for pointing the domain at the Node.js site without losing search traffic. Business and legal items live in PRE_LAUNCH_CHECKLIST.
+
 Last updated: 2026-09-24
 
 The technical sequence for pointing `www.bathroomvanitiesoutlet.com` at the

@@ -1,5 +1,7 @@
 # Scheduled task — monthly JMV review-figure refresh
 
+> How to create the monthly JMV review-figure refresh. It cannot be created from a chat session; this note exists so nobody tries a third time.
+
 Create this from the **Scheduled** section in the Claude sidebar. It cannot be
 created from a chat session — new scheduled tasks run in the cloud. (Tried and
 refused on 2026-11-06; this note exists so nobody tries a third time.)

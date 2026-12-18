@@ -1,5 +1,7 @@
 # The checkout and payment lifecycle — the artifact of record
 
+> The artifact of record for checkout and payment. Read before touching checkoutController, capture/cancel, revenue.js or the Stripe webhook.
+
 **Written 2026-10-21 after three days lost to the same class of bug.**
 
 Read this before touching anything in `checkoutController.js`,

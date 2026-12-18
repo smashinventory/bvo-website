@@ -1,5 +1,7 @@
 # Warranty section — draft revision for /pages/returns-policy
 
+> Draft warranty section for /pages/returns-policy. Not published: policy text is legally operative and needs an owner read and ideally a lawyer's.
+
 **Status: DRAFT. Not published.** Policy text is legally operative; this needs your read and
 ideally a lawyer's before it replaces what is live. Nothing on the site has been changed.
 

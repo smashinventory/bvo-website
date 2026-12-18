@@ -1,5 +1,7 @@
 # Dependency security — state, reasoning, and what to do next
 
+> Dependency CVE state and the reasoning behind every patch-or-accept decision, written after the 2026-11-18 Hostinger scan reported 41 unpatched packages.
+
 **Last updated:** 2026-11-22 (third revision — see §4.2 for two corrections)
 **Live commit at time of writing:** `0dbf443` (deployed 2026-11-22 15:42, build `01a204fe`)
 **Since superseded by:** `9fb8832` (dev CVEs), `6d2f0a2` (admin lockout), and the

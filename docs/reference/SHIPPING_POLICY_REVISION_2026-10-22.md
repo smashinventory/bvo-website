@@ -1,5 +1,7 @@
 # Shipping Policy — proposed revision
 
+> Proposed revision to the Shipping Policy page, for the owner to review and paste into the admin Pages editor. The existing policy is good and is not rewritten.
+
 **For the owner to review, then paste into the admin Pages editor
 (`/pages/shipping-policy`, page id 3).**
 

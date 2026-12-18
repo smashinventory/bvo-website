@@ -1,5 +1,7 @@
 # Model descriptions - preview
 
+> Preview of the 45 model landing-page descriptions. Every claim checked against product_attribute_values; features on only some SKUs say 'select sizes'.
+
 45 model landing pages. The page heading reads **“What people love about the _<Model>_ vanity”**; the text below is the body stored in `model_groups.description`.
 
 Every claim is checked against `product_attribute_values`. Where a feature exists on only some SKUs in a model, the copy says *select sizes* rather than asserting it of the whole range.

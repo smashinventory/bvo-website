@@ -1,5 +1,7 @@
 # The 172 untyped products — what they are and what to call them
 
+> Proposal for the 172 untyped products turned up by a Merchant Center review. PROPOSAL only — nothing has been changed.
+
 **Status: PROPOSAL. Nothing has been changed.** Written 2026-11-28 after a
 Merchant Center review turned up 171 products Google had crawled off the
 site rather than received in the feed.

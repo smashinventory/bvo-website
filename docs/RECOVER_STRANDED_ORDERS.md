@@ -1,5 +1,7 @@
 # Recovering the two orders stranded by the 2026-10-21 webhook defect
 
+> Recovery procedure for the two orders stranded by the 2026-10-21 webhook defect. The two need OPPOSITE treatment — do not treat them alike.
+
 Two orders took a successful Stripe authorisation that never became an
 order, because `handleSessionCompleted` accepted only
 `payment_status = 'pending'` and a declined-then-retried buyer arrives on

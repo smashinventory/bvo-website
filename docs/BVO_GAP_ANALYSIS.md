@@ -1,4 +1,6 @@
 # BVO — Operational Gap Analysis
+
+> Gap analysis across the whole operation, discovery through returns to operator tooling. Every claim checked against the code or the database, nothing inferred.
 **Date:** 2026-10-27
 **Scope:** whole operation — discovery → browse → cart → checkout → payment → fulfilment → delivery → post-delivery → support → returns → retention → operator tooling
 **Method:** every claim below was checked against the code or the database. Nothing here is inferred from the absence of a keyword.
