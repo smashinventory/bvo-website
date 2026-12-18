@@ -962,33 +962,6 @@ when a BRAND-NEW customer's shipping address matches an existing
 customer's. `customer_addresses` and the velocity query already exist, so
 it is small. Owner has not asked for it.
 
-### Brevo deliverability — CLOSED 2026-09-28, no follow-up
-> **Owner, same day: "all the other emails we received today were within
-> 2 minutes."** Measured, not assumed — and it matches the Gmail
-> greylisting explanation exactly. A sender Gmail does not recognise gets
-> deferred; once it has seen a few messages accepted, delivery is normal.
-> The eleven-minute case was first-contact, not a broken channel.
->
-> **No action.** Checkout no longer depends on delivery either way, which
-> was the point of the rework. Re-open only if delivery times regress
-> after cutover, when the sending domain changes and reputation resets.
->
-> The detail below is kept because that reset is a real possibility.
-
-#### Original note — why it looked like a standing problem
-The 2026-09-28 work removed checkout's dependence on email delivery. It
-did **not** fix delivery. Measured that day: a code accepted at 11:59 and
-delivered at 12:10 — eleven minutes — and a second still unsent after
-thirteen. DKIM and DMARC both pass, so there is nothing to fix in DNS;
-this is sender reputation plus Brevo's free-tier **shared IP**, where
-transactional mail sits alongside other senders' marketing.
-
-Order confirmations, delivery notices and carrier appointments all ride
-the same channel, so this still matters — it is just no longer able to
-cost a sale at checkout. Options: let volume build reputation, or move
-transactional mail to a transactional-only provider (Postmark or SES).
-Not a decision to take under time pressure.
-
 ### Brevo event log on the diagnostics page — proposed, not approved
 `GET /v3/smtp/statistics/events?email=…` returns per-message `requests`,
 `delivered`, `softBounce`, `hardBounce`, `blocked`, `spam`, `deferred`.
@@ -1021,23 +994,6 @@ Two things follow:
 Fix, when someone has an hour: dump the nine live bodies into a dated
 migration so the repo has a truthful record again, and add a note at the
 top of `016_` saying it is history, not current state.
-
-### INFORMATION_SCHEMA — phpMyAdmin only. CLOSED, no action.
-The `#1044 Access denied … to database 'information_schema'` seen on
-2026-09-28 applies to the **phpMyAdmin user** (`u222311468_Admin1`), not
-to the application's database user.
-
-Verified by loading `/admin/models`, which calls
-`INFORMATION_SCHEMA.COLUMNS` and `INFORMATION_SCHEMA.STATISTICS` on
-every request inside `_ensureModelGroupsTable()`. The page renders
-correctly — 45 models, 10 managed, brand column populated — so the
-self-heal has been working throughout.
-
-**No code change needed.** The rule is narrower than it first looked:
-avoid `INFORMATION_SCHEMA` in **migrations**, because those run through
-phpMyAdmin and a denial there aborts the rest of the file silently. Use
-`SHOW COLUMNS` / `SHOW INDEX` / `SHOW TABLE STATUS` in `.sql` files.
-Application code may continue to use it.
 
 ### The schema is split across two collations — 2026-09-28
 **MEASURED, not guessed** — `SHOW TABLE STATUS`, 2026-09-28:
@@ -1366,54 +1322,6 @@ heaviest pages, or several, not the one I happened to have open. The other
 three sitechecker claims in this file were each verified against the specific
 thing they described and those verdicts stand; only this one was tested
 against the wrong subject.
-
-### Anchor-text scope — CONCLUSION SUPERSEDED 2026-10-02
-
-**The recommendation below was acted against, and the work succeeded. Read
-the correction before the original.**
-
-This section used to conclude: *"The homepage duplicate-anchor-text warning
-is structural and I recommend leaving it … the only ways to remove it are to
-build the mobile menu in JavaScript (so the nav does not exist for a crawler
-that does not run scripts) or a substantial shared-markup rewrite. Both trade
-something real for a report number."*
-
-The shared-markup rewrite was done on 2026-10-02 (commit f683f51) and traded
-nothing. It REMOVED JavaScript rather than adding it: <details>/<summary>
-gives the mobile accordion natively, so the inline accordion script was
-deleted and the header now carries no scripts at all. The nav is one markup
-set, present for every crawler, working on touch where the hover-only
-desktop trigger never did.
-
-| | Before | After |
-|---|---|---|
-| Homepage anchors | 164 | 119 |
-| Duplicate anchor-text groups | 27 | **0** |
-| Same text, different pages | 0 | **0** |
-| Links with no anchor text | 3 | **0** |
-
-Confirmed independently by seobility's own re-crawl: the mirrored block at
-their items #45-#75 is gone, and one "Text duplicate" marker remained, which
-was then also removed.
-
-**What the original got right, and is worth keeping:** the diagnosis. It
-correctly identified the duplicated mobile menu as the cause of 25 of the 27
-groups, from sitechecker's own link list, and it correctly identified
-same-text-different-target as the only part of the guidance describing real
-harm. Both held up. Only the cost estimate was wrong.
-
-**The lesson:** "structural, leave it" is a conclusion with a shelf life, and
-this one was written before anyone had checked how other storefronts solve
-it. Shopify's Dawn theme uses <details>/<summary> for exactly this. Fifteen
-minutes of looking at prior art changed the answer.
-
-The three "small, cheap, not yet done" items it listed are all done: the
-footer logo alt (cc748a9), the capitalisation mismatch (the drawer that
-disagreed no longer exists), and the footer social links (14f82a4). The
-remaining "Shop Now ->" vs "Shop Now" pair points at the same page, which is
-the harmless case, and Sam has accepted it.
-
----
 
 ### Elsewhere, worse than anything on the homepage
 
