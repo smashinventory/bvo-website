@@ -904,6 +904,85 @@ exports.productBulkAction = async (req, res, next) => {
       return _buildAndSendCSV(res, ids, next);
     }
 
+    /* ── Apply a sale to every selected SKU ──────────────────────────────
+       The spec's reason for this existing at all: "setting this one SKU at
+       a time is the thing that makes a sale not happen". A markdown across
+       40 vanities is one decision, not 40.
+
+       ⚠️ THE SAME NORMALISER AS THE SINGLE-PRODUCT SAVE, deliberately.
+       saleDiscount.fieldsFromInput is the one write path — see its header.
+       A second copy here would drift the first time either was corrected,
+       and the drift would be invisible because the two paths are reached
+       from different admin screens. */
+    if (action === 'sale') {
+      const fields = saleDiscount.fieldsFromInput(req.body);
+
+      /* ⚠️ AN INVALID SALE MUST NOT SILENTLY BECOME A MASS CLEAR.
+         fieldsFromInput answers "all five columns NULL" for both "clear
+         this sale" and "that input was not a usable sale" — correct for
+         the single-product form, where the admin is looking at the one row
+         they just edited and can see the result. Here the same answer
+         would wipe the markdown off every selected SKU because a value box
+         was left blank or a type was mistyped, and the flash would say it
+         worked. So the bulk path refuses instead, and clearing is a
+         separate, explicitly-named action below. */
+      if (fields.sale_discount_type === null) {
+        req.session.flash = {
+          type: 'error',
+          msg: 'No sale applied: choose a discount type and enter a value above 0. '
+             + 'To remove a sale from these products, use Clear sale.',
+        };
+        return res.redirect('/admin/products');
+      }
+
+      await bvoPool.query(
+        `UPDATE products
+            SET sale_discount_type = ?, sale_discount_value = ?,
+                sale_starts_at = ?, sale_ends_at = ?, sale_label = ?,
+                updated_at = NOW()
+          WHERE id IN (${ph})`,
+        [fields.sale_discount_type, fields.sale_discount_value,
+         fields.sale_starts_at, fields.sale_ends_at, fields.sale_label, ...ids]
+      );
+
+      /* Report what was actually written, not what was typed. The 60% cap
+         applies at the write, so an admin who typed 90 needs to be told
+         they got 60 here rather than discovering it on the storefront. */
+      const applied = fields.sale_discount_type === saleDiscount.TYPES.PERCENT
+        ? `${fields.sale_discount_value}% off`
+        : `$${fields.sale_discount_value} off`;
+      req.session.flash = {
+        type: 'success',
+        msg: `${applied} applied to ${ids.length} product(s).`,
+      };
+      return res.redirect('/admin/products');
+    }
+
+    /* ── Clear the sale on every selected SKU ────────────────────────────
+       The other half, and it matters as much: ending a markdown across 40
+       SKUs by hand is the same problem in reverse, and a sale nobody can
+       switch off quickly is a sale nobody dares start.
+
+       All five columns together — with no type there is no sale, so
+       leaving a stale window or label behind would be a rule half-deleted,
+       which is exactly the state that resolves differently on two
+       surfaces. */
+    if (action === 'clear-sale') {
+      await bvoPool.query(
+        `UPDATE products
+            SET sale_discount_type = NULL, sale_discount_value = NULL,
+                sale_starts_at = NULL, sale_ends_at = NULL, sale_label = NULL,
+                updated_at = NOW()
+          WHERE id IN (${ph})`,
+        ids
+      );
+      req.session.flash = {
+        type: 'success',
+        msg: `Sale cleared on ${ids.length} product(s).`,
+      };
+      return res.redirect('/admin/products');
+    }
+
     req.session.flash = { type: 'error', msg: `Unknown action: ${action}` };
     res.redirect('/admin/products');
   } catch (err) { next(err); }
@@ -1650,51 +1729,16 @@ function _extractProductFields(body) {
        read half, and gate_sale_discount holds the two to each other, so
        neither can drift into accepting a value the other refuses.
 
-       ⚠️ THIS IS THE ENUM GUARD, AND IT IS THE REASON THE COLUMN IS A
-       VARCHAR. MySQL in non-strict mode writes an EMPTY STRING for an
-       out-of-range ENUM instead of failing — the defect behind
-       orders.ship_address_type and the ENUM notes in OPEN_ITEMS. An ENUM
-       would have written '' here just as silently; the only real
-       protection is refusing the value before the query. Anything not in
-       the allow-list becomes NULL, which reads as "not on sale" rather
-       than as a markdown of unknown size.
-
-       The whole block clears together: with no type there is no sale, so
-       leaving a stale value or window behind would be a rule half-deleted,
-       and half a rule is the thing that resolves differently on two
-       surfaces. */
-    ...(() => {
-      const t = saleDiscount.ALLOWED_TYPES.has(body.sale_discount_type)
-                  ? body.sale_discount_type : null;
-      const v = num(body.sale_discount_value);
-      /* ⚠️ A POSITIVE VALUE IS REQUIRED FOR THE TYPE TO SURVIVE. A type
-         with a blank or zero value is not a sale, and keeping the type
-         would put a row on the Deals page (ACTIVE_SALE_SQL filters on
-         value > 0, so it would not — but the product edit form would show
-         a sale that does not exist, which is how an owner concludes the
-         feature is broken). Both halves or neither. */
-      const live = t !== null && v !== null && v > 0;
-      if (!live) {
-        return {
-          sale_discount_type: null, sale_discount_value: null,
-          sale_starts_at: null, sale_ends_at: null, sale_label: null,
-        };
-      }
-      /* Clamped at the WRITE too, not only in saleDiscount.resolve. The
-         resolver's ceiling stops a bad row being charged; clamping here
-         stops the bad row existing, so the admin sees what will actually
-         apply instead of typing 90 and being quietly charged 60. */
-      const capped = (t === saleDiscount.TYPES.PERCENT)
-        ? Math.min(v, saleDiscount.MAX_SALE_PCT)
-        : v;
-      return {
-        sale_discount_type:  t,
-        sale_discount_value: capped,
-        sale_starts_at:      (body.sale_starts_at || '').trim() || null,
-        sale_ends_at:        (body.sale_ends_at   || '').trim() || null,
-        sale_label:          (body.sale_label     || '').trim().slice(0, 40) || null,
-      };
-    })(),
+       ⚠️ THE BODY OF THIS RULE MOVED TO saleDiscount.fieldsFromInput ON
+       2026-12-18, unchanged, so the bulk "apply sale to selected" action on
+       the product list could call the SAME code instead of carrying a second
+       copy. Two writers, one normaliser — Rule 18 in the form that bites, a
+       second CALLER rather than a second test. The full reasoning (the ENUM
+       guard and why these columns are VARCHARs, why a type without a
+       positive value clears the whole block, why the write clamps as well as
+       the resolver) now lives beside the function. gate_sale_bulk EXECUTES
+       it rather than matching its text. */
+    ...saleDiscount.fieldsFromInput(body),
     sort_order:        int(body.sort_order) ?? 0,
     // ── Video
     video_url:         (body.video_url         || '').trim() || null,

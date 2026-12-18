@@ -341,8 +341,85 @@ function fieldsFrom(row) {
   return out;
 }
 
+/**
+ * The WRITE side: an admin form body (or any {sale_*} object) normalised
+ * into the five columns, ready to hand to an UPDATE.
+ *
+ * ⚠️ THIS IS THE WRITE HALF OF THE ALLOW-LIST, and the reason it lives here
+ * rather than in a controller is that there are now TWO writers: the
+ * single-product save in adminController.productSave, and the bulk
+ * "apply sale to selected" action on the product list. Lifted verbatim from
+ * the former on 2026-12-18 so the latter could call it instead of carrying
+ * its own copy.
+ *
+ * Rule 18, in the form that actually bites: not a test that re-implements
+ * its subject, but a SECOND CALLER that does. Two copies of this logic would
+ * sit in the same file, look alike, and drift the first time one of them is
+ * corrected — and the drift would be invisible, because each path is
+ * exercised by a different admin screen.
+ *
+ * ⚠️ MySQL in non-strict mode writes an EMPTY STRING for an out-of-range
+ * ENUM rather than failing — the defect behind orders.ship_address_type and
+ * the ENUM notes in OPEN_ITEMS. That is why these columns are VARCHARs and
+ * why the only real protection is refusing the value before the query.
+ * Anything not in ALLOWED_TYPES becomes NULL, which reads as "not on sale"
+ * rather than as a markdown of unknown size.
+ *
+ * ⚠️ THE BLOCK CLEARS TOGETHER. With no type there is no sale, so leaving a
+ * stale value or window behind would be a rule half-deleted — and half a
+ * rule is precisely the thing that resolves differently on two surfaces.
+ *
+ * @param {object} input  anything with sale_discount_type / _value /
+ *                        sale_starts_at / sale_ends_at / sale_label
+ * @returns {object} all five columns, always; never a partial
+ */
+function fieldsFromInput(input) {
+  const body = input || {};
+
+  const t = ALLOWED_TYPES.has(body.sale_discount_type)
+              ? body.sale_discount_type : null;
+
+  /* ⚠️ DELIBERATELY NOT THIS MODULE'S num(). That one returns 0 for a blank
+     or unparseable value; this one returns null, which is the semantics the
+     product save was written against. Both happen to reach the same verdict
+     below, because the liveness test is `v > 0` and 0 fails it just as null
+     does — but that is a coincidence of the current predicate, not a
+     property anyone guaranteed. Spelling it out here means a future change
+     to the liveness test cannot quietly alter what a blank field means. */
+  const rawV = body.sale_discount_value;
+  const parsed = parseFloat(rawV);
+  const v = (!Number.isNaN(parsed) && rawV !== '' && rawV != null) ? parsed : null;
+
+  /* ⚠️ A POSITIVE VALUE IS REQUIRED FOR THE TYPE TO SURVIVE. A type with a
+     blank or zero value is not a sale, and keeping the type would show a
+     sale on the product edit form that ACTIVE_SALE_SQL refuses to admit —
+     which is how an owner concludes the feature is broken. Both halves or
+     neither. */
+  const live = t !== null && v !== null && v > 0;
+  if (!live) {
+    return {
+      sale_discount_type: null, sale_discount_value: null,
+      sale_starts_at: null, sale_ends_at: null, sale_label: null,
+    };
+  }
+
+  /* Clamped at the WRITE too, not only in resolve(). The resolver's ceiling
+     stops a bad row being CHARGED; clamping here stops the bad row EXISTING,
+     so the admin sees what will actually apply instead of typing 90 and
+     being quietly charged 60. */
+  const capped = (t === TYPES.PERCENT) ? Math.min(v, MAX_SALE_PCT) : v;
+
+  return {
+    sale_discount_type:  t,
+    sale_discount_value: capped,
+    sale_starts_at:      (body.sale_starts_at || '').trim() || null,
+    sale_ends_at:        (body.sale_ends_at   || '').trim() || null,
+    sale_label:          (body.sale_label     || '').trim().slice(0, 40) || null,
+  };
+}
+
 module.exports = {
-  resolve, isOnSale, labelFor, fieldsFrom, priceBlock, attach,
+  resolve, isOnSale, labelFor, fieldsFrom, fieldsFromInput, priceBlock, attach,
   TYPES, ALLOWED_TYPES, MAX_SALE_PCT, ACTIVE_SALE_SQL, COLUMNS,
   /* Exported for the gate, which executes the window rule at fixed
      instants rather than matching its text. Not for callers. */

@@ -263,20 +263,48 @@ console.log('\n── 6. admin write path ──');
 const admin = strip(read('src/controllers/adminController.js'));
 ok('adminController requires saleDiscount',
    /require\(['"]\.\.\/config\/saleDiscount['"]\)/.test(admin));
-/* THE ALLOW-LIST ITSELF, not a copy of it. A hand-written
-   ['percent','amount'] in the controller would pass a text search and
-   drift the first time a type is added. */
-ok('admin validates against saleDiscount.ALLOWED_TYPES',
-   /ALLOWED_TYPES\.has\(\s*body\.sale_discount_type\s*\)/.test(admin));
-ok('admin clamps a percent at MAX_SALE_PCT on write',
-   /Math\.min\([^)]*saleDiscount\.MAX_SALE_PCT/.test(admin));
+
+/* ⚠️ REPOINTED 2026-12-18, DELIBERATELY — read this before "fixing" it.
+   These eight checks used to match the normalising logic as TEXT inside
+   adminController: ALLOWED_TYPES.has(...), Math.min(...MAX_SALE_PCT),
+   each column name followed by a colon, and the all-null clear. That logic
+   moved verbatim into saleDiscount.fieldsFromInput when the bulk "apply
+   sale to selected" action arrived and needed the same rule, so the text
+   searches went red against code that had not changed behaviour at all.
+
+   A prior version of gate_deals_banners was once found enforcing a
+   SUPERSEDED owner decision, so a gate going red after a refactor gets
+   repointed on purpose and with a note, never quietly relaxed.
+
+   The repoint makes these STRONGER, not weaker. Matching text only ever
+   proved the controller contained some characters; executing the function
+   proves the rule. The one thing text can still tell us — that the
+   controller DELEGATES rather than carrying its own copy — is kept, and
+   gate_sale_bulk §2 covers the no-second-copy half in more depth. */
+ok('admin delegates the sale columns to saleDiscount.fieldsFromInput',
+   /\.\.\.saleDiscount\.fieldsFromInput\(\s*body\s*\)/.test(admin));
+ok('admin does NOT re-implement the allow-list check',
+   !/ALLOWED_TYPES\.has\(/.test(admin));
+ok('admin does NOT re-implement the ceiling clamp',
+   !/Math\.min\([^)]*MAX_SALE_PCT/.test(admin));
+
+/* The rule itself, EXECUTED rather than matched (Rule 14). */
+const wIn = (o) => SD.fieldsFromInput(o);
+ok('the write path validates against the allow-list',
+   wIn({ sale_discount_type: 'free', sale_discount_value: '20' }).sale_discount_type === null);
+ok('the write path clamps a percent at MAX_SALE_PCT',
+   wIn({ sale_discount_type: 'percent', sale_discount_value: '90' }).sale_discount_value === SD.MAX_SALE_PCT);
 SD.COLUMNS.forEach((c) => {
-  ok(`admin writes ${c}`, new RegExp(`${c}\\s*:`).test(admin));
+  ok(`the write path returns ${c}`,
+     Object.prototype.hasOwnProperty.call(wIn({}), c));
 });
 /* Both halves or neither: a type with no value, or a window with no type,
    is a rule that resolves differently depending on who reads it. */
-ok('admin clears the whole block when the rule is not live',
-   /sale_discount_type:\s*null,\s*sale_discount_value:\s*null/.test(admin));
+ok('the write path clears the whole block when the rule is not live',
+   SD.COLUMNS.every(c => wIn({ sale_discount_type: 'percent',
+                               sale_discount_value: '0',
+                               sale_starts_at: '2027-01-01T00:00',
+                               sale_label: 'MegaSale' })[c] === null));
 
 /* ══ 7. The cart carries the RULE, not a resolved number ═══════════════ */
 console.log('\n── 7. cart carries the rule ──');

@@ -300,8 +300,46 @@ function filterUrl(overrides) {
       <button type="button" class="btn btn-sm btn-outline" data-act="bulkSubmit" data-a1="export">⬇ Export Selected</button>
       <button type="button" class="btn btn-sm btn-outline" data-act="bulkSubmit" data-a1="activate">Activate</button>
       <button type="button" class="btn btn-sm btn-outline" data-act="bulkSubmit" data-a1="deactivate">Deactivate</button>
+      <button type="button" class="btn btn-sm btn-outline" data-act="saleToggle">💲 Set sale</button>
+      <button type="button" class="btn btn-sm btn-outline" data-act="bulkSubmit" data-a1="clear-sale">Clear sale</button>
       <button type="button" class="btn btn-sm adm-bulk-del" data-act="bulkSubmit" data-a1="delete">Delete</button>
       <button type="button" class="btn btn-sm btn-outline" data-act="clearSel" style="margin-left:auto">✕ Deselect</button>
+    </div>
+
+    <%# ⚠️ PLAIN DIVS, NOT A <form>. These inputs sit on a page that already
+        has #bulkForm, and nesting or adjoining a second form here is how the
+        Danger Zone delete buttons ended up submitting the wrong endpoint
+        (model-edit.ejs / page-edit.ejs, fixed 2026-12-17 — see
+        gate_form_csrf). The values are copied into #bulkForm as hidden
+        inputs at submit time, exactly as the selected ids already are. %>
+    <div class="adm-sale-panel" id="salePanel" hidden>
+      <div class="asp-row">
+        <label>Discount
+          <select id="saleTypeInp">
+            <option value="percent">Percent off (%)</option>
+            <option value="amount">Dollar amount off ($)</option>
+          </select>
+        </label>
+        <label>Value
+          <input type="number" id="saleValueInp" min="0" step="0.01" placeholder="20">
+        </label>
+        <label>Starts <span class="asp-opt">optional</span>
+          <input type="datetime-local" id="saleStartInp">
+        </label>
+        <label>Ends <span class="asp-opt">optional</span>
+          <input type="datetime-local" id="saleEndInp">
+        </label>
+        <label>Badge label <span class="asp-opt">optional</span>
+          <input type="text" id="saleLabelInp" maxlength="40" placeholder="MegaSale">
+        </label>
+        <button type="button" class="btn btn-sm btn-primary" data-act="saleApply">Apply to selected</button>
+      </div>
+      <p class="asp-hint">
+        Percentages are capped at 60% — a larger number is reduced to 60
+        rather than rejected. Leave both dates blank to start now and run
+        until you clear it. The badge shows on the product card and page;
+        blank uses the site default.
+      </p>
     </div>
 
     <!-- Hidden form for bulk submission -->
@@ -515,6 +553,11 @@ function filterUrl(overrides) {
     var ids = getSelected();
     if (!ids.length) { alert('Select at least one product first.'); return; }
     if (action === 'delete' && !confirm('Permanently delete ' + ids.length + ' product(s)? This cannot be undone.')) return;
+    /* Clearing a sale is not destructive to the product, but it IS invisible
+       once done — nothing on the list says "this used to be 20% off". Worth
+       a confirm for the same reason delete gets one: the count is the part
+       people get wrong. */
+    if (action === 'clear-sale' && !confirm('Remove the sale from ' + ids.length + ' product(s)?')) return;
 
     var form = document.getElementById('bulkForm');
     var ai   = document.getElementById('bulkActionInp');
@@ -527,7 +570,58 @@ function filterUrl(overrides) {
       inp.type = 'hidden'; inp.name = 'ids'; inp.value = id;
       cont.appendChild(inp);
     });
+
+    /* ⚠️ THE SALE FIELDS RIDE ALONG IN THE SAME FORM, copied in here rather
+       than living in a second <form> of their own. The server normalises
+       them through saleDiscount.fieldsFromInput — the same function the
+       single-product save uses — so whatever is typed here is validated by
+       exactly the code that validates the product edit page. Nothing is
+       checked client-side beyond "a value was entered", deliberately: a
+       second opinion in JS is a second rule to drift. */
+    if (action === 'sale') {
+      [['sale_discount_type',  'saleTypeInp'],
+       ['sale_discount_value', 'saleValueInp'],
+       ['sale_starts_at',      'saleStartInp'],
+       ['sale_ends_at',        'saleEndInp'],
+       ['sale_label',          'saleLabelInp']].forEach(function(pair) {
+        var src = document.getElementById(pair[1]);
+        var inp = document.createElement('input');
+        inp.type = 'hidden'; inp.name = pair[0];
+        inp.value = src ? src.value : '';
+        cont.appendChild(inp);
+      });
+    }
+
     form.submit();
+  };
+
+  /* ── Sale panel ──────────────────────────────────────────────── */
+  window.saleToggle = function() {
+    var p = document.getElementById('salePanel');
+    if (!p) return;
+    p.hidden = !p.hidden;
+    if (!p.hidden) {
+      var v = document.getElementById('saleValueInp');
+      if (v) v.focus();
+    }
+  };
+
+  window.saleApply = function() {
+    var ids = getSelected();
+    if (!ids.length) { alert('Select at least one product first.'); return; }
+    var v = document.getElementById('saleValueInp');
+    /* The server refuses an empty or zero value rather than treating it as
+       "clear the sale" — see the bulk handler. Catching it here too saves a
+       round trip, but the server is what actually enforces it. */
+    if (!v || !v.value || parseFloat(v.value) <= 0) {
+      alert('Enter a discount value above 0, or use Clear sale to remove a sale.');
+      if (v) v.focus();
+      return;
+    }
+    var t = document.getElementById('saleTypeInp');
+    var label = (t && t.value === 'amount' ? '$' + v.value + ' off' : v.value + '% off');
+    if (!confirm('Apply ' + label + ' to ' + ids.length + ' product(s)?')) return;
+    bulkSubmit('sale');
   };
 
   /* ── Vendor Import Menu ──────────────────────────────────── */
@@ -596,10 +690,64 @@ Object.assign(window.BVO_ACTIONS, {
   bulkEdit:   ()       => bulkEditSelected(),
   bulkSubmit: (el, a1) => bulkSubmit(String(a1)),
   clearSel:   ()       => clearSel(),
+  saleToggle: ()       => saleToggle(),
+  saleApply:  ()       => saleApply(),
 });
 </script>
 
 <style>
+/* ── Bulk sale panel ─────────────────────────────────────────── */
+.adm-sale-panel {
+  border: 1px solid #e6d9bd;
+  background: #fffdf6;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+}
+/* ⚠️ The UA stylesheet's [hidden]{display:none} loses to any author
+   `display` rule on the same element — the defect that left "Code −$0.00"
+   visible on the payment page (2026-12-16). .adm-sale-panel sets no display
+   of its own, so [hidden] works here, but the reset is explicit so adding
+   `display:flex` later cannot silently un-hide the panel. */
+.adm-sale-panel[hidden] { display: none; }
+.adm-sale-panel .asp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+.adm-sale-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: .72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: #6b6b6b;
+}
+.adm-sale-panel .asp-opt {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  color: #999;
+}
+.adm-sale-panel input,
+.adm-sale-panel select {
+  font-size: .9rem;
+  padding: 6px 8px;
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  min-width: 150px;
+}
+.adm-sale-panel #saleValueInp { min-width: 90px; }
+.adm-sale-panel .asp-hint {
+  margin: 10px 0 0;
+  font-size: .78rem;
+  color: #777;
+  max-width: 70ch;
+}
+
 /* ── Vendor Import Menu ──────────────────────────────────────── */
 .vendor-import-menu {
   position: absolute;
