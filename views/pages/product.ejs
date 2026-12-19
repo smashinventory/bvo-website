@@ -686,6 +686,39 @@
       Free shipping — arrives in 5–10 business days
     </p>
 
+    <%# ── SPECIAL ORDER DISCLOSURE (plan item A7) ──────────────────────────
+         ⚠️ THIS IS A REQUIRED DISCLOSURE, NOT A NICE-TO-HAVE. Two reasons:
+
+         1. /pages/returns-policy already tells customers that special order
+            items "are non-cancelable and non-returnable, and are marked as
+            such on the product page". Until 2026-12-18 nothing on this page
+            said anything of the kind, so that published sentence was false.
+         2. JMV's upstream terms make special and non-stock orders
+            non-cancelable and non-refundable, and require the restriction be
+            stated BEFORE checkout, not after. See
+            docs/briefs/WHITE_GLOVE_POSITIONING.md.
+
+         status comes from the products row: the PDP query selects p.*, so no
+         controller change was needed. The importer sets 'special_order' from
+         the JM feed (importJamesMartinFeed.js:100) and it is editable in
+         admin (product-edit.ejs:556).
+
+         Inline styles, deliberately: site-bundle.css is a hand-maintained
+         concatenation (see the warning in views/layouts/main.ejs:262) and a
+         new class would have to be patched into two files in step. One
+         element does not justify that risk. %>
+    <% if (product.status === 'special_order') { %>
+    <p class="detail-special-order" style="margin:12px 0;padding:12px 14px;border:1px solid #b45309;border-left-width:4px;border-radius:4px;background:#fffbeb;color:#422006;font-size:.9rem;line-height:1.5">
+      <strong>Special order item.</strong> This item is made or sourced to order.
+      Once your order is placed it <strong>cannot be cancelled, and cannot be
+      returned</strong>. Please confirm size, finish and configuration before
+      ordering — call <a href="tel:+18777771948">(877)&nbsp;777-1948</a> if you
+      would like help checking. Damage in transit is still covered; see our
+      <a href="/pages/shipping-policy">Shipping Policy</a> for how to inspect
+      your delivery.
+    </p>
+    <% } %>
+
     <hr class="detail-rule">
 
     <!-- Short description -->

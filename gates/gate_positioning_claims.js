@@ -176,6 +176,22 @@ for (const rel of SOURCES) {
 ok(!reg.GUARDED_PHRASES.includes('__never_appears__'),
    'guard list has no placeholder entries');
 
+// ── 3b. the special-order disclosure must stay on the PDP (plan item A7) ────
+// /pages/returns-policy tells customers that special order items "are marked
+// as such on the product page", and JMV requires the non-cancelable terms be
+// stated before checkout. Both of those are promises about THIS template, so
+// the promise and the markup have to be checked together rather than trusted.
+// Shipped missing: the claim was published on the policy page while the PDP
+// said nothing at all, from launch until 2026-12-18.
+{
+  const pdp = fs.readFileSync(path.join(ROOT, 'views/pages/product.ejs'), 'utf8');
+  const live = stripComments(pdp);          // a disclosure inside an EJS comment is not a disclosure
+  ok(/product\.status\s*===\s*'special_order'/.test(live),
+     'product.ejs branches on status === \'special_order\'');
+  ok(/cannot be cancelled/i.test(live) && /cannot be\s*\n?\s*returned/i.test(live),
+     'the special-order block states both non-cancelable and non-returnable');
+}
+
 // ── 4. the actual verdict ───────────────────────────────────────────────────
 console.log('');
 for (const c of reg.unreceipted()) {

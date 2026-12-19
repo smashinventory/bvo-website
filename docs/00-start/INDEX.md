@@ -146,6 +146,7 @@ Either move them into an existing section, or add the folder to
 | `docs/SCHEDULED_jmv_review_figures_refresh.md` | How to create the monthly JMV review-figure refresh. It cannot be created from a chat session; this note exists so nobody tries a third time. |
 | `docs/SESSION_HANDOFF.md` | Read first and completely when picking up mid-scope. Context that has been expensively rebuilt between sessions before — do not re-derive or re-litigate it. |
 | `docs/baseline/BASELINE_2026-12-05.md` | The dated 'before' picture for the White Glove positioning work (task 0.1), with proof of which database each query actually ran against. |
+| `docs/policy/DAMAGE_RESOLUTION_SECTION_DRAFT.md` | Plan item A7. Replaces two paragraphs under 'Damaged or Missing Items' so the remedy reads as James Martin's to choose, with their labour exclusion stated. Owner decision 2026-12-18. |
 | `docs/policy/WARRANTY_SECTION_DRAFT.md` | Draft warranty section for /pages/returns-policy. Not published: policy text is legally operative and needs an owner read and ideally a lawyer's. |
 
 ---

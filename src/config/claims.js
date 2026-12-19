@@ -67,6 +67,26 @@ const CLAIMS = [
         + 'should be upgraded to a supplier document or withdrawn.',
   },
   {
+    id: 'warranty.remedy_is_manufacturers_choice',
+    text: 'The manufacturer chooses the remedy for transit or defect damage; '
+        + 'it is capped at the purchase price, and installation and labor are '
+        + 'not covered.',
+    surfaces: ['pages:returns-policy'],
+    status: 'substantiated',
+    receipt: 'James Martin Vanities 25 Year Limited Warranty: remedy is '
+           + 'repair, replacement or credit at JMV\'s sole discretion, capped '
+           + 'at original purchase price, installation and labour excluded. '
+           + 'The wording strategy is docs/reference/POLICY_ANSWERS.md R7 — '
+           + 'mirror their discretion rather than promise an outcome. The '
+           + 'paste-ready text is docs/policy/DAMAGE_RESOLUTION_SECTION_DRAFT.md.',
+    note: '⚠️ "professional in-home repair" is NOT a BVO over-promise, and a '
+        + 'future session should not re-flag it as one. JMV offer Furniture '
+        + 'Medics in-home repair themselves (POLICY_ANSWERS R7), so listing it '
+        + 'parrots their terms. It was wrongly flagged as a BVO-funded remedy '
+        + 'on 2026-12-18; what was genuinely missing was whose choice the '
+        + 'remedy is, and the labour exclusion. Both are in the draft above.',
+  },
+  {
     id: 'warranty.hb_authorized_dealer',
     text: 'Huntington Brass warranty terms apply; BVO is an authorized dealer.',
     surfaces: ['pages:returns-policy', 'pages:terms-and-conditions'],
