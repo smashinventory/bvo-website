@@ -951,7 +951,11 @@ function teImage(imgName,altName,imgValue,altValue,label,compact){
               <div class="te4-accord-body">
                 <% const gl2 = t.global||{}; %>
                 <%- teField('text','global.site_name','Site Name',gl2.site_name) %>
-                <%- teField('text','global.site_tagline','Tagline',gl2.site_tagline) %>
+                <%# ⚠️ The 'Tagline' field was removed here on 2026-12-22, plan
+                     item R1. It wrote global.site_tagline, which no template has
+                     ever read — so this control let an owner edit a string that
+                     could not appear anywhere. Worse than useless: it implied
+                     the tagline was live. See the note in themeSettings.js. %>
                 <%- teField('email','global.contact_email','Contact Email',gl2.contact_email) %>
                 <%- teField('text','global.contact_phone','Contact Phone',gl2.contact_phone) %>
                 <%- teField('text','global.contact_hours','Customer Service Hours',gl2.contact_hours) %>

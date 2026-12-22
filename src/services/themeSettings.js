@@ -263,7 +263,24 @@ const DEFAULTS = {
   },
   global: {
     site_name:              'BathroomVanitiesOutlet.com',
-    site_tagline:           'Premium Vanities. Outlet Prices.',
+    /* ⚠️ site_tagline REMOVED 2026-12-22 (plan item R1), and the Theme Editor
+       field with it. It held 'Premium Vanities. Outlet Prices.' and NO TEMPLATE
+       EVER READ IT — checked against live HTML, not by grep: the string did not
+       appear on the homepage at all.
+
+       §2 of the positioning plan called it "the obvious offender". It was not an
+       offender, because nobody ever saw it. Deleting it is a no-op for the public
+       site and worth nothing for positioning; it is here for hygiene only, so
+       that nobody spends another session arguing about a string with no readers.
+
+       Any row already saved in theme_settings under global.site_tagline is now
+       inert. It is left in the database rather than migrated out: deleting a
+       settings row is a destructive change with no upside once nothing reads it.
+
+       The bargain signal that DOES reach customers lives in seo.home_title, the
+       meta description (server.js), hero.heading_line2, the Shopping feed
+       channel description (feedController.js) and the company name itself. See
+       docs/briefs/WHITE_GLOVE_POSITIONING.md. */
     /* support@, not info@. Both inboxes exist; support@ is what the live
        Contact Us page shows and what the Organization node publishes, so
        the default agrees with the page rather than contradicting it. The

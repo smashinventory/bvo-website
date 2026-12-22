@@ -192,6 +192,56 @@ ok(!reg.GUARDED_PHRASES.includes('__never_appears__'),
      'the special-order block states both non-cancelable and non-returnable');
 }
 
+// ── 3c. the shipping claim must agree with the published policy (item #371) ─
+// /pages/shipping-policy is the operative text: free shipping on MOST orders
+// (AK, HI, PR, PO boxes, freight forwarders and storage facilities excluded),
+// and 5 TO 12 business days. Two templates disagreed with it until 2026-12-22 —
+// the PDP promised 5–10 days unqualified, and the bundle builder said "each item
+// ships free" flat out. A customer who read the PDP and then the policy found
+// two different promises, and the faster one was the one we wrote.
+//
+// Two-word trust badges are NOT checked and must not be: "Free Shipping" beside
+// "Secure Checkout" is a label. The rule applies to prose that makes a promise.
+{
+  const SENTENCE_CLAIMS = [
+    ['views/pages/product.ejs',        'detail-shipping line'],
+    ['views/pages/bundle-builder.ejs', 'bb-subtitle'],
+    ['views/pages/inspiration-guide.ejs', 'sidebar card'],
+    ['views/pages/inspiration-hub.ejs',   'closing CTA'],
+    ['views/partials/header.ejs',      'promo strip'],
+    ['views/partials/footer.ejs',      'brand description'],
+  ];
+  for (const [rel, where] of SENTENCE_CLAIMS) {
+    const abs = path.join(ROOT, rel);
+    if (!fs.existsSync(abs)) continue;
+    const body = stripComments(fs.readFileSync(abs, 'utf8'));
+    // only the prose forms — "ships free", or "free shipping" followed by prose
+    const prose = /ships? free(?! on most)|free shipping(?![ ]*<\/span>)/i.test(body);
+    if (!prose) { pass++; continue; }
+    ok(/most orders/i.test(body),
+       `${rel} (${where}) qualifies its free-shipping claim with "most orders"`);
+  }
+  // the delivery window must not contradict the policy's 5-12
+  const pdp = stripComments(fs.readFileSync(path.join(ROOT, 'views/pages/product.ejs'), 'utf8'));
+  ok(!/5[–-]10 business days/i.test(pdp),
+     'product.ejs no longer promises the stale 5-10 day window');
+  ok(/5[–-]12 business days/i.test(pdp),
+     'product.ejs states the policy\'s 5-12 business day window');
+}
+
+// ── 3d. the dead tagline must not come back (plan item R1) ──────────────────
+// Removed 2026-12-22. It was a settings key and an admin field for a string no
+// template read. If either reappears, someone has re-added a control that edits
+// nothing — which is how it survived unnoticed for months the first time.
+{
+  const ts = fs.readFileSync(path.join(ROOT, 'src/services/themeSettings.js'), 'utf8');
+  const te = fs.readFileSync(path.join(ROOT, 'views/pages/admin/theme.ejs'), 'utf8');
+  ok(!/^\s*site_tagline\s*:/m.test(stripComments(ts)),
+     'themeSettings.js defines no site_tagline default');
+  ok(!/global\.site_tagline/.test(stripComments(te)),
+     'the Theme Editor has no Tagline field');
+}
+
 // ── 4. the actual verdict ───────────────────────────────────────────────────
 console.log('');
 for (const c of reg.unreceipted()) {

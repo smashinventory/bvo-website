@@ -43,6 +43,19 @@ The plan's status columns are stale. These were checked on 2026-12-18.
 | G1/G2 — claims register + gate | `src/config/claims.js` (8 claims) + `gates/gate_positioning_claims.js` + harness | Shipped in `d5843fc`, 2026-12-12 |
 | G3 — segregation gate | `gates/gate_entity_segregation.js` + harness + `segregation.example.json` | Shipped in `d5843fc`. **Currently RED** — see below |
 
+### Shipped since, 2026-12-18 to 2026-12-22
+
+| Item | What landed | Commit |
+|---|---|---|
+| Special-order disclosure | The returns policy claimed special orders were "marked as such on the product page"; nothing on `product.ejs` said so. Now disclosed before checkout, gated, mutation-tested three ways | `c55a673` |
+| Damage remedy wording | Paste-ready replacement in `docs/policy/DAMAGE_RESOLUTION_SECTION_DRAFT.md` — states that the remedy is the manufacturer's choice and that labour is excluded. **Still needs pasting into /pages/returns-policy** | `c55a673` |
+| **R1 — the dead tagline** | `site_tagline` and its Theme Editor field both removed. It was a control that edited a string no template read | this commit |
+| **#371 — the shipping claim** | Two templates contradicted the published policy. `product.ejs` promised "5–10 business days" against the policy's 5–12, unqualified; `bundle-builder.ejs` said "each item ships free" flat out. Both now match the policy | this commit |
+
+**The open questions are now a form, not prose:** `docs/briefs/WHITE_GLOVE_OPEN_DECISIONS.xlsx` —
+21 questions with a recommendation and its reasoning against each, a team-capacity sheet, and a
+sheet of items already settled so they are not re-raised.
+
 ### The one thing blocking a green suite
 
 `gate_entity_segregation` is red for a reason that is a decision, not a defect:
