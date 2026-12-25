@@ -77,6 +77,7 @@ line — add one to the top of that file, under its H1, then reindex.
 | `docs/briefs/BVO_PAYMENT_RISK_AND_CHECKOUT_SCOPE.md` | Approved payment-risk and checkout scope. Owner decisions are recorded inline and dated; a dated decision is not to be relitigated. |
 | `docs/briefs/BVO_RFLPOS_SYNC_BRIEF.md` | Design brief for the BVO to RFLpos inventory sync. |
 | `docs/briefs/BVO_TYPOGRAPHY_DECISION.md` | The typography decision — Georgia headings, system-ui body — settled 2026-09-24, and why it keeps coming undone. |
+| `docs/briefs/HERO_REWRITE_DRAFT.md` | Field-by-field before/after for the homepage hero and the band beneath it, plus the three §2 propositions. NOTHING APPLIED — approval required before any value is changed. |
 | `docs/briefs/HOTLINKED_IMAGES_HANDOFF.md` | Which images are still served from hosts BVO does not control. The original list of 14 is mostly closed; the problem has recurred with new entries. Cutover blocker. |
 | `docs/briefs/PRICING_COUPONS_SALE_TAX_SPEC.md` | The four pricing workstreams: true per-SKU sale, the sale page onto real markdowns, coupons, and the self-maintained Georgia tax table. |
 | `docs/briefs/R3_PRICE_DISPLAY_RESEARCH.md` | Requested research on RH's Member/Regular methodology. Finds that BVO's current MSRP strikethrough carries a different and larger risk than the one R3 was raised about, and that the already-decided free member tier is the fix. |
