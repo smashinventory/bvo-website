@@ -85,6 +85,7 @@ line — add one to the top of that file, under its H1, then reindex.
 | `docs/briefs/UNTYPED_PRODUCTS_PROPOSAL.md` | Proposal for the 172 untyped products turned up by a Merchant Center review. PROPOSAL only — nothing has been changed. |
 | `docs/briefs/WC_MARKET_ANALYSIS.md` | WC national demand arc, seasonality and the RFL store-level comparison, plus the two data-integrity findings that void all pre-2024 RFL revenue and any quote-conversion metric. Read the ⚠️ section before quoting any RFL number earlier than Jan 2024. |
 | `docs/briefs/WC_REPORTS_SPEC.md` | Parked spec for a WC analogue of the JMV reports dashboard — models, velocity, colours, sizes and tops from the national inventory feed. Units only, no financials. Not approved; see OPEN_ITEMS #22. |
+| `docs/briefs/WHITE_GLOVE_DECISIONS_2026-12-24.md` | All 21 decisions from WHITE_GLOVE_OPEN_DECISIONS.xlsx recorded as data, plus team capacity, plus three corrections where an answer and the code disagree. |
 | `docs/briefs/WHITE_GLOVE_POSITIONING.md` | Pointer to the BVO Messaging Enhancement Plan, which lives in Claude Docs and not in this repo, plus the real status of its tasks as verified against the code on 2026-12-18. |
 | `docs/briefs/WWEX_SUPPORT_REQUEST.md` | Open integration questions raised with WWEX, and their answers. |
 | `docs/briefs/james-martin-feed-analysis.md` | The JM feed: its columns, its quirks, and how each maps into the BVO schema. |
