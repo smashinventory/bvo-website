@@ -130,6 +130,7 @@ the permission record. Worth doing while waiting on customers.
 | Ref | Decision |
 |---|---|
 | **R3** Save $X badge | "Ok with your suggestion — However, even RH has a Regular / Discount price methodology. Theirs is Member price / Regular Price. I would like you to do more research and make further suggestions." |
+| **R3** — CLOSED 2026-12-25 | "Let us hold off for now. We can keep the current price display structure and drive value via service level vs price level for member vs non-member." |
 | **R4** Deals page | "Even RH has a sale/deal section. I do not see the need to remove the link from the main nav. I do agree that we should not advertise it to high end buyers." |
 | **R5** Bargain keywords | "We can have multiple target audiences with differing talking points. Home Depot shoppers still buy JMV cabinets. So we can do ads targeting upper echelon clients and mid-income audiences too. However, our story, landing page, etc will be geared to the upper echelon. We can drop mid-income campaigns onto the deals page." |
 
@@ -239,6 +240,6 @@ money decisions, and the NKBA application.
 | §1.1 Expertise, §3.2 Problem Avoidance, §7 ERS backbone | **1B.1** — exists, not reachable from this machine |
 | "White Glove delivery" as a published phrase | 0.6 — written carrier quote, not the verbal $75–150 |
 | §4 trust badges | 0.2 — NKBA, applying 4 January |
-| R3 final call | My research on premium Member/Regular price display |
+| ~~R3 final call~~ | **Closed 2026-12-25** — price display unchanged, membership earns service not price. See R3_PRICE_DISPLAY_RESEARCH.md |
 | A green gate suite | `config/segregation.json` — see above |
 | Curated combo staleness | Register item 8 — third-party items, still open |

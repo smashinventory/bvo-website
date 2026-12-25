@@ -78,6 +78,7 @@ line — add one to the top of that file, under its H1, then reindex.
 | `docs/briefs/BVO_TYPOGRAPHY_DECISION.md` | The typography decision — Georgia headings, system-ui body — settled 2026-09-24, and why it keeps coming undone. |
 | `docs/briefs/HOTLINKED_IMAGES_HANDOFF.md` | Which images are still served from hosts BVO does not control. The original list of 14 is mostly closed; the problem has recurred with new entries. Cutover blocker. |
 | `docs/briefs/PRICING_COUPONS_SALE_TAX_SPEC.md` | The four pricing workstreams: true per-SKU sale, the sale page onto real markdowns, coupons, and the self-maintained Georgia tax table. |
+| `docs/briefs/R3_PRICE_DISPLAY_RESEARCH.md` | Requested research on RH's Member/Regular methodology. Finds that BVO's current MSRP strikethrough carries a different and larger risk than the one R3 was raised about, and that the already-decided free member tier is the fix. |
 | `docs/briefs/REVERT_NOTES_2026-09-23.md` | Everything shipped today, newest first, with the exact command to undo each |
 | `docs/briefs/SHIPPING_GAP_ANALYSIS.md` | Field-by-field gap analysis between the BVO shipping form and the SpeedShip API. |
 | `docs/briefs/SHIPPING_WWEX_BRIEF.md` | WWEX / SpeedShip V4 integration. Read before touching wwexService, shippingController or the shipping admin views. |
