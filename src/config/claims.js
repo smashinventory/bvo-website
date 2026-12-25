@@ -16,6 +16,39 @@
  *   'unsubstantiated' — published with nothing behind it. THE GATE FAILS ON THESE.
  *   'contradicted'  — published text conflicts with other published text.
  *                     THE GATE FAILS ON THESE.
+ *   'puffery'       — subjective praise, not a factual claim. Needs no receipt,
+ *                     and the gate does not count it as unreceipted. See below.
+ *
+ * ⚠️ PUFFERY IS NOT A CLAIM, AND THIS REGISTER TREATED IT AS ONE.
+ * Added 2026-12-25 after the owner pointed out, correctly, that "marketing is
+ * often a creative positioning of exaggerated claims." The register had no
+ * concept of puffery at all, so every strong sentence arrived here as a thing
+ * needing evidence. That is a category error, and it cost real copy: see
+ * returns.satisfaction_guaranteed below, which was flagged as "the broadest
+ * promise on the site" when it is a trust-bar badge every retailer carries.
+ *
+ * THE LINE IS MEASURABLE vs SUBJECTIVE — not bold vs cautious:
+ *
+ *   PUFFERY — no receipt, write it freely. Vague, subjective, not checkable
+ *   against a benchmark. "Satisfaction guaranteed." "The finest vanities
+ *   anywhere." "Nobody cares more about how your bathroom turns out."
+ *   "Service you will talk about." Courts treat this as non-actionable
+ *   because no reasonable buyer reads it as a measurable undertaking.
+ *
+ *   FACTUAL — needs a receipt. Measurable against a finite, checkable set, or
+ *   naming a specific term, number, or operational undertaking. "The longest
+ *   warranty in the industry" (warranty length is a number and the field is
+ *   checkable). "Lowest price" (a number). "Free installation" (something we
+ *   either do or don't). "Lifetime warranty" (a defined term).
+ *
+ * So "the finest bathroom vanities you can buy" is fine and needs nothing.
+ * "The longest warranty in the industry" is not, because it is arithmetic.
+ * Strength is not the problem; falsifiability is. When a superlative is
+ * wanted and the factual version fails, reach for the subjective register —
+ * warrantyComparison.APPROVED_CLAIMS does this for the warranty line.
+ *
+ * DO NOT add a phrase to GUARDED_PHRASES because it sounds boastful. Add it
+ * only if a customer could hold us to a number, a date, or a service.
  * ─────────────────────────────────────────────────────────────────────────── */
 
 const CLAIMS = [
@@ -159,14 +192,17 @@ const CLAIMS = [
     id: 'returns.satisfaction_guaranteed',
     text: 'Satisfaction Guaranteed.',
     surfaces: ['product:trust-bar (views/pages/product.ejs:1246)'],
-    status: 'owner_stated',
+    status: 'puffery',
     receipt: null,
-    note: 'Owner reviewed 2026-12-07 and accepts the wording as published. '
-        + 'Live on every product page. Nothing defines what the guarantee is, '
-        + 'what it entitles a customer to, or how to invoke it. An unqualified '
-        + 'guarantee is the broadest promise on the site and the only one with '
-        + 'no terms at all. Either define it in the returns policy and link it, '
-        + 'or remove the badge.',
+    note: '⚠️ RECLASSIFIED 2026-12-25. This was logged as owner_stated with the '
+        + 'note "an unqualified guarantee is the broadest promise on the site '
+        + 'and the only one with no terms at all — either define it in the '
+        + 'returns policy and link it, or remove the badge." That was wrong. '
+        + 'It is a three-word trust-bar badge sitting beside "Free Shipping" '
+        + 'and "Secure Checkout", not a term of sale, and no reasonable buyer '
+        + 'reads it as one. Treating it as an undefined contractual guarantee '
+        + 'was the category error described in the header. Keep it, write more '
+        + 'like it, and do not ask it for a receipt.',
   },
 ];
 
@@ -201,18 +237,33 @@ const CLAIMS = [
  * at all: the research named the dangerous phrases and nothing enforced them. */
 const NEVER_PUBLISHABLE = require('./warrantyComparison').FORBIDDEN_SUPERLATIVES;
 
+/* ⚠️ EVERY PHRASE HERE IS GUARDED BECAUSE IT IS MEASURABLE, NOT BECAUSE IT IS
+ * BOLD. Re-audited 2026-12-25 against the puffery test in the header. If you
+ * cannot name the number, date, or service a customer could hold us to, the
+ * phrase does not belong in this list.
+ *
+ * RELEASED on that audit: 'satisfaction guaranteed' — subjective praise, now
+ * status 'puffery'. It was guarded for sounding sweeping, which is exactly the
+ * reasoning the header now forbids. */
 const GUARDED_PHRASES = [
-  'white glove',
+  // operational undertakings — we either perform these or we do not
+  'white glove',        // blocked on 0.6: what the carrier actually supports
   'white-glove',
+  'inside delivery',
+  'free installation',
+  // arithmetic — a customer can check these against other sellers
   'lowest price',
   'best price',
   'price match',
-  'lifetime warranty',
-  'satisfaction guaranteed',
-  'risk-free',
-  'no questions asked',
-  'inside delivery',
-  'free installation',
+  'lifetime warranty',  // a defined term, and false for JMV cabinetry
+  // procedural promises contradicted by our own published terms
+  'no questions asked', // the returns policy charges 25% restocking
+  'risk-free',          // same reason. Kept deliberately: this one is NOT
+                        // puffery, because "risk" has a specific referent a
+                        // customer will point at — the 25% fee, the return
+                        // freight, and the non-returnable categories. Want the
+                        // feeling without the exposure? "Buy with confidence"
+                        // is subjective and carries no term. Use that.
 ];
 
 function byId(id) {
