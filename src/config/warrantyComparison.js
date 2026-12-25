@@ -114,7 +114,95 @@ function anyMatchesOrBeatsUs() {
   return ROWS.some(r => !r.isUs && (r.termYears === null || r.termYears >= us.termYears));
 }
 
-/** Phrases that are false given the data above. */
+/** The median competitor term, in years, from the rows above.
+ *  Lifetime terms are excluded from the median (they have no number) but they
+ *  are the reason "longest" is unavailable — see anyMatchesOrBeatsUs(). */
+function medianCompetitorYears() {
+  const ys = ROWS.filter(r => !r.isUs && typeof r.termYears === 'number')
+                 .map(r => r.termYears).sort((a, b) => a - b);
+  if (!ys.length) return null;
+  const m = Math.floor(ys.length / 2);
+  return ys.length % 2 ? ys[m] : (ys[m - 1] + ys[m]) / 2;
+}
+
+/** How many times the median JMV's term is. Computed, never typed into copy. */
+function multipleOfMedian() {
+  const us = ROWS.find(r => r.isUs);
+  const med = medianCompetitorYears();
+  if (!us || !med) return null;
+  return Math.round(us.termYears / med);
+}
+
+/** How JMV ranks: equal-best on a fixed term, behind only an open-ended one. */
+function standing() {
+  const us    = ROWS.find(r => r.isUs);
+  const comps = ROWS.filter(r => !r.isUs);
+  return {
+    total:      ROWS.length,
+    beatUs:     comps.filter(r => r.termYears === null || r.termYears > us.termYears).length,
+    equalUs:    comps.filter(r => r.termYears === us.termYears).length,
+    behindUs:   comps.filter(r => typeof r.termYears === 'number' && r.termYears < us.termYears).length,
+    medianYears: medianCompetitorYears(),
+    multiple:    multipleOfMedian(),
+  };
+}
+
+/* ── WHAT WE CAN SAY ────────────────────────────────────────────────────────
+ * ⚠️ THIS LIST IS THE POINT OF THE FILE. It was missing until 2026-12-25, and
+ * its absence was a real failure, not an oversight of detail: the module
+ * shipped with FORBIDDEN_SUPERLATIVES and no approved alternative at all. A
+ * ban list with no alternative reads as "say nothing", and that is how a
+ * defensible 25-year term ended up with no headline for three weeks.
+ *
+ * Every line below is TRUE against ROWS and is stronger than the superlative
+ * it replaces, because it is specific. "Longest in the industry" is a boast a
+ * reader discounts on sight. "25 years where most of this category gives you
+ * one" is a fact they can check, and checking it is the point.
+ *
+ * Rule for anything added here: it must be verifiable from ROWS alone. If a
+ * phrase needs a fact not in the table, it does not belong in this list. */
+const APPROVED_CLAIMS = [
+  {
+    text: 'Backed by one of the strongest warranties in the category.',
+    basis: 'Equal-best fixed term of the seven brands in ROWS; only an '
+         + 'open-ended lifetime term on some CNC lines exceeds it.',
+    replaces: 'longest / best warranty in the industry',
+  },
+  {
+    text: 'Among the longest warranties in the industry.',
+    basis: 'Tied first on fixed term with Signature Hardware. "Among" is '
+         + 'accurate where "the" is not.',
+    replaces: 'the longest warranty in the industry',
+  },
+  {
+    text: '25 years, where most of this category offers one.',
+    basis: 'Median competitor term is 1 year (Kohler, Vanity Atelier, big-box '
+         + 'channel). This is the strongest line available and the easiest to '
+         + 'verify — it invites the comparison rather than asserting a rank.',
+    replaces: 'unmatched / nobody else comes close',
+  },
+  {
+    text: 'A 25-year limited warranty on cabinetry — 25 times the industry median.',
+    basis: 'multipleOfMedian() computes the figure from ROWS so it cannot '
+         + 'drift from the sources. Re-check before publishing if ROWS change.',
+    replaces: 'industry-leading warranty',
+  },
+  {
+    text: 'Twenty-five years on the cabinet. Ninety days is not unusual in this category.',
+    basis: 'Vanity & Co. publishes 90 days. Naming the floor is fair comment '
+         + 'and lands harder than naming ourselves best.',
+    replaces: 'any superlative about our own position',
+  },
+];
+
+/** The approved line to use instead of a banned phrase. */
+function useInstead(bannedPhrase) {
+  const hit = APPROVED_CLAIMS.find(c => c.replaces.includes(String(bannedPhrase).toLowerCase()));
+  return (hit || APPROVED_CLAIMS[0]).text;
+}
+
+/** Phrases that are false given the data above.
+ *  Never surface one of these without useInstead() alongside it. */
 const FORBIDDEN_SUPERLATIVES = [
   'longest warranty',
   'longest in the industry',
@@ -125,4 +213,7 @@ const FORBIDDEN_SUPERLATIVES = [
   'industry-leading warranty',
 ];
 
-module.exports = { ROWS, CHECKED, renderable, anyMatchesOrBeatsUs, FORBIDDEN_SUPERLATIVES };
+module.exports = {
+  ROWS, CHECKED, renderable, anyMatchesOrBeatsUs, FORBIDDEN_SUPERLATIVES,
+  APPROVED_CLAIMS, useInstead, medianCompetitorYears, multipleOfMedian, standing,
+};

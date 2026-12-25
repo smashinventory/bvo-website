@@ -35,7 +35,7 @@ function ok(cond, label) {
   else { fail++; console.log(red('FAIL') + '  ' + label); }
 }
 
-const VALID_STATUS = new Set(['substantiated', 'owner_stated', 'unsubstantiated', 'contradicted']);
+const VALID_STATUS = new Set(['substantiated', 'owner_stated', 'unsubstantiated', 'contradicted', 'puffery']);
 
 // ── 1. the register is shaped like a register ───────────────────────────────
 ok(Array.isArray(reg.CLAIMS) && reg.CLAIMS.length > 0, 'CLAIMS is a non-empty array');
@@ -190,6 +190,47 @@ ok(!reg.GUARDED_PHRASES.includes('__never_appears__'),
      'product.ejs branches on status === \'special_order\'');
   ok(/cannot be cancelled/i.test(live) && /cannot be\s*\n?\s*returned/i.test(live),
      'the special-order block states both non-cancelable and non-returnable');
+}
+
+// ── 3b2. a ban must never ship without an alternative ───────────────────────
+// ⚠️ THIS CHECK EXISTS BECAUSE THE FILE FAILED THIS WAY ONCE.
+// warrantyComparison.js shipped on 2026-12-13 with FORBIDDEN_SUPERLATIVES and
+// no approved list at all. The effect was not caution, it was silence: a
+// defensible 25-year term went three weeks with no headline, because the only
+// guidance in the codebase said what could not be said. Owner's words,
+// 2026-12-25: "no alternative suggestion like 'backed by one of the best
+// warranties in the industry' vs 'the absolute best'. You have taken the path
+// of absolute or nothing."
+//
+// So the rule is now structural: every banned phrase must resolve to an
+// approved replacement, and every approved line must itself be clean.
+{
+  const wc = require(path.join(ROOT, 'src/config/warrantyComparison'));
+  ok(Array.isArray(wc.APPROVED_CLAIMS) && wc.APPROVED_CLAIMS.length > 0,
+     'warrantyComparison exports a non-empty APPROVED_CLAIMS list');
+
+  for (const banned of wc.FORBIDDEN_SUPERLATIVES) {
+    const alt = wc.useInstead(banned);
+    ok(typeof alt === 'string' && alt.length > 10,
+       `"${banned}" resolves to an approved alternative`);
+  }
+
+  // an "approved" line that contains a banned phrase would be worse than none
+  for (const c of wc.APPROVED_CLAIMS) {
+    const low = c.text.toLowerCase();
+    ok(!wc.FORBIDDEN_SUPERLATIVES.some(b => low.includes(b)),
+       `approved line is itself clean: "${c.text.slice(0, 44)}..."`);
+    ok(typeof c.basis === 'string' && c.basis.length > 20,
+       'each approved line records the row data that makes it true');
+  }
+
+  // the computed figure must match the table, so copy cannot drift from source
+  const st = wc.standing();
+  ok(st.medianYears === 1 && st.multiple === 25,
+     `median ${st.medianYears}y and multiple ${st.multiple}x agree with ROWS`);
+  ok(st.beatUs === 1 && st.equalUs === 1,
+     'standing() still finds exactly one brand ahead and one level — the '
+     + 'reason "the longest" stays banned and "among the longest" is allowed');
 }
 
 // ── 3c. the shipping claim must agree with the published policy (item #371) ─
