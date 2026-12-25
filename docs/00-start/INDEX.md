@@ -66,6 +66,7 @@ line — add one to the top of that file, under its H1, then reindex.
 
 | Document | Purpose |
 |---|---|
+| `docs/briefs/ABOUT_PAGE_DRAFT.md` | The four pillars written as finished copy from the owner's own material, plus "What we don't carry, and why". For /pages/about-us. |
 | `docs/briefs/BVO_ANALYTICS_OPPORTUNITIES.md` | Top 10 opportunities read off Search Console, GA4 and Clarity on 2026-11-29. Ranked by consequence times likelihood of improvement, not by effort. |
 | `docs/briefs/BVO_BRAND_ONBOARDING_PLAYBOOK.md` | Step-by-step playbook for adding a new brand to the catalogue. |
 | `docs/briefs/BVO_CHECKOUT_SPEC.md` | Specification for the multi-page checkout, superseding the single-page version. Nothing here is approved for implementation. |
