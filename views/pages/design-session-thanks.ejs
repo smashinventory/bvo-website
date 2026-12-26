@@ -1,0 +1,76 @@
+<%# ─────────────────────────────────────────────────────────────────────────
+     design-session-thanks.ejs
+
+     ⚠️ noindex. Set in the controller. This page is reachable without a login
+     and carries a customer's name and session time, so it must never be in
+     a search index.
+
+     ⚠️ `appt` IS NULL unless a valid booking_ref was supplied, and the page
+     must render anyway. Two reasons it can be null: the bot traps in
+     submit() redirect here WITHOUT a ref (so a script sees success and stops
+     probing), and someone may simply land on the URL. Never assume it exists.
+
+     ⚠️ Nothing here echoes the ref back as text, and nothing shows the phone
+     number or the meeting link. The link in particular is customer-email and
+     admin only — anyone holding it can join the call.
+──────────────────────────────────────────────────────────────────────────── %>
+
+<section class="dst-wrap">
+  <% if (appt) { %>
+    <div class="dst-tick" aria-hidden="true">✓</div>
+    <h1 class="dst-title">You're booked, <%= appt.name.split(' ')[0] %>.</h1>
+    <p class="dst-when">
+      <%= new Date(appt.starts_at).toLocaleString('en-US', {
+            weekday: 'long', month: 'long', day: 'numeric',
+            hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) %>
+      <span class="dst-tz">Eastern · about <%= appt.duration_min %> minutes</span>
+    </p>
+
+    <div class="dst-card">
+      <h2 class="dst-sub">Before we speak</h2>
+      <p>
+        A confirmation is on its way to your inbox. If you haven't already sent
+        photos of the space and your rough measurements, reply to it with
+        whatever you have — even a phone snap and a tape-measure number.
+      </p>
+      <p class="dst-why">
+        It's the difference between us pulling real candidates in advance and
+        working it out together on the call.
+      </p>
+    </div>
+
+    <p class="dst-foot">
+      Need to change it, or something came up? Call
+      <a href="tel:+18777771948">(877)&nbsp;777-1948</a> or
+      <a href="/text-us">text us</a> — we'd rather move it than miss you.
+    </p>
+
+  <% } else { %>
+    <div class="dst-tick" aria-hidden="true">✓</div>
+    <h1 class="dst-title">Thanks — we've got it.</h1>
+    <p class="dst-when">
+      If you booked a session, a confirmation is on its way to your inbox.
+      <span class="dst-tz">Nothing there in a few minutes? Give us a call.</span>
+    </p>
+    <p class="dst-foot">
+      <a href="tel:+18777771948">(877)&nbsp;777-1948</a> ·
+      <a href="/text-us">text us</a> ·
+      <a href="/collections/bathroom-vanities">Browse vanities</a>
+    </p>
+  <% } %>
+</section>
+
+<style>
+  .dst-wrap{max-width:620px;margin:0 auto;padding:56px 20px 80px;text-align:center}
+  .dst-tick{width:56px;height:56px;margin:0 auto 20px;border-radius:50%;background:#5A7A5A;color:#fff;font-size:1.7rem;line-height:56px}
+  .dst-title{font-family:var(--font-serif,Georgia,serif);font-size:2rem;color:#182840;margin:0 0 10px}
+  .dst-when{font-size:1.1rem;color:#182840;font-weight:600;margin:0 0 32px;line-height:1.5}
+  .dst-tz{display:block;font-size:.9rem;font-weight:400;color:#6b7280;margin-top:4px}
+  .dst-card{background:#fff;border:1px solid #e5e7eb;border-left:4px solid #5A7A5A;border-radius:4px;padding:22px 24px;text-align:left;margin:0 0 28px}
+  .dst-sub{font-family:var(--font-serif,Georgia,serif);font-size:1.1rem;color:#182840;margin:0 0 10px}
+  .dst-card p{margin:0 0 10px;line-height:1.65;color:#3b4654}
+  .dst-why{font-size:.92rem;color:#6b7280;margin-bottom:0}
+  .dst-foot{font-size:.95rem;color:#6b7280;line-height:1.8}
+  .dst-foot a{color:#182840}
+  @media (max-width:640px){ .dst-title{font-size:1.55rem} }
+</style>

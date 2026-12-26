@@ -1061,6 +1061,12 @@ app.use('/collections', require('./routes/collections'));
 app.use('/cart',        require('./routes/cart'));
 app.use('/checkout',    require('./routes/checkout'));
 app.use('/trade',       require('./routes/trade'));
+
+/* /design-session — the complimentary design & Q&A session (plan §3.1).
+   Mounted beside /trade because it is the same shape of thing: a public,
+   unauthenticated page with a multipart POST behind it. The route file
+   carries the middleware-ordering warning; read it before changing it. */
+app.use('/design-session', require('./routes/designSession'));
 /* Confirm-your-email from the order confirmation mail. Public and
    identity-free: the token is the proof, and whoever clicks it has by
    definition not signed in. Mounted separately from /checkout because it

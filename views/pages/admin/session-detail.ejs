@@ -1,0 +1,107 @@
+<% activePage = 'sessions'; %>
+<%# admin/session-detail.ejs — the brief for whoever takes the session. %>
+<div class="adm-head">
+  <h1><%= appt.name %></h1>
+  <a href="/admin/sessions" class="adm-btn">&larr; All sessions</a>
+</div>
+
+<% if (flash && flash.msg) { %>
+  <div class="adm-flash adm-flash--<%= flash.type === 'error' ? 'error' : 'ok' %>"><%= flash.msg %></div>
+<% } %>
+
+<% if (appt.escalated_at && appt.status === 'booked') { %>
+  <div class="adm-flash adm-flash--error">
+    <strong>⚠ This session was escalated.</strong>
+    It passed its start time with nobody marking it started. If you are on the
+    call now, press <em>Mark started</em> — that is what stops the alert.
+  </div>
+<% } %>
+
+<div class="sd-grid">
+  <div class="sd-card">
+    <h2>The session</h2>
+    <p class="sd-when"><%= new Date(appt.starts_at).toLocaleString('en-US', { weekday:'long', month:'long', day:'numeric', hour:'numeric', minute:'2-digit' }) %></p>
+    <p class="adm-dim"><%= appt.duration_min %> minutes · <%= join.label %></p>
+    <dl class="sd-dl">
+      <dt>Phone</dt><dd><a href="tel:<%= appt.phone.replace(/[^0-9+]/g,'') %>"><%= appt.phone %></a></dd>
+      <dt>Email</dt><dd><a href="mailto:<%= appt.email %>"><%= appt.email %></a></dd>
+      <dt>Status</dt><dd><span class="adm-pill adm-pill--<%= appt.status %>"><%= appt.status %></span></dd>
+      <% if (appt.assigned_to) { %><dt>Taken by</dt><dd><%= appt.assigned_to %></dd><% } %>
+    </dl>
+    <p><a href="/admin/sessions/<%= encodeURIComponent(appt.booking_ref) %>/invite.ics" class="adm-btn">Add to calendar</a></p>
+  </div>
+
+  <div class="sd-card">
+    <h2>The brief</h2>
+    <dl class="sd-dl">
+      <dt>Bathroom</dt><dd><%= labels.bathroom || '—' %></dd>
+      <dt>Approx size</dt><dd><%= labels.size || '—' %></dd>
+      <dt>Timeframe</dt><dd>
+        <% if (appt.timeframe === '2-4w') { %><span class="adm-pill adm-pill--hot"><%= labels.timeframe %></span>
+        <% } else { %><%= labels.timeframe || '—' %><% } %>
+      </dd>
+    </dl>
+    <% if (appt.notes) { %>
+      <h3 class="sd-sub">Notes</h3>
+      <p class="sd-notes"><%= appt.notes %></p>
+    <% } %>
+  </div>
+</div>
+
+<div class="sd-card">
+  <h2>Photos <span class="adm-dim">(<%= photos.length %>)</span></h2>
+  <% if (!photos.length) { %>
+    <p class="adm-dim">None uploaded. Worth asking for one before the call.</p>
+  <% } else { %>
+    <div class="sd-photos">
+      <%# ⚠️ Served through an authenticated route, NOT from public/. The files
+          live outside the web root — see src/utils/sessionUploads.js. %>
+      <% photos.forEach(function (p) { %>
+        <a href="/admin/sessions/<%= encodeURIComponent(appt.booking_ref) %>/photo/<%= encodeURIComponent(p) %>" target="_blank" rel="noopener">
+          <img src="/admin/sessions/<%= encodeURIComponent(appt.booking_ref) %>/photo/<%= encodeURIComponent(p) %>"
+               alt="Customer photo" loading="lazy" width="240" height="180">
+        </a>
+      <% }); %>
+    </div>
+  <% } %>
+</div>
+
+<div class="sd-card">
+  <h2>Update</h2>
+  <form method="POST" action="/admin/sessions/<%= encodeURIComponent(appt.booking_ref) %>/status" class="sd-actions">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label class="sd-assign">
+      Taken by
+      <input type="text" name="assigned_to" maxlength="80" value="<%= appt.assigned_to || '' %>" placeholder="Initials">
+    </label>
+    <div class="sd-btns">
+      <button type="submit" name="status" value="started"   class="adm-btn adm-btn--primary">Mark started</button>
+      <button type="submit" name="status" value="completed" class="adm-btn">Completed</button>
+      <button type="submit" name="status" value="no_show"    class="adm-btn">No-show</button>
+      <button type="submit" name="status" value="cancelled"  class="adm-btn adm-btn--danger">Cancelled</button>
+    </div>
+  </form>
+  <p class="adm-dim sd-hint">
+    <strong>Mark started</strong> is what silences the escalation alert. Press it
+    when you pick up, not after.
+  </p>
+</div>
+
+<style>
+  .sd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:0 0 16px}
+  .sd-card{background:#fff;border:1px solid #e5e7eb;border-radius:4px;padding:18px 20px;margin:0 0 16px}
+  .sd-card h2{font-size:1.05rem;margin:0 0 12px;color:#182840}
+  .sd-sub{font-size:.9rem;margin:14px 0 6px;color:#374151}
+  .sd-when{font-size:1.15rem;font-weight:600;color:#182840;margin:0 0 2px}
+  .sd-dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:12px 0 0}
+  .sd-dl dt{color:#6b7280;font-size:.85rem}
+  .sd-dl dd{margin:0}
+  .sd-notes{background:#f9fafb;border-left:3px solid #d1d5db;padding:10px 12px;margin:0;white-space:pre-wrap}
+  .sd-photos{display:flex;flex-wrap:wrap;gap:10px}
+  .sd-photos img{border-radius:4px;border:1px solid #e5e7eb;object-fit:cover}
+  .sd-actions{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+  .sd-assign{display:flex;flex-direction:column;font-size:.85rem;color:#374151;gap:4px}
+  .sd-assign input{padding:8px 10px;border:1px solid #d1d5db;border-radius:4px}
+  .sd-btns{display:flex;flex-wrap:wrap;gap:8px}
+  .sd-hint{margin:12px 0 0}
+</style>

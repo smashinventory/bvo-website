@@ -1,0 +1,81 @@
+<% activePage = 'sessions'; %>
+<%# admin/sessions.ejs — the team's queue.
+    ⚠️ Ordered by how LIVE the buyer is, not by date. See the comment on the
+    query in adminSessionsController.list. %>
+<div class="adm-head">
+  <h1>Design Sessions</h1>
+</div>
+
+<% if (flash && flash.msg) { %>
+  <div class="adm-flash adm-flash--<%= flash.type === 'error' ? 'error' : 'ok' %>"><%= flash.msg %></div>
+<% } %>
+
+<div class="adm-stats">
+  <div class="adm-stat"><span class="adm-stat-n"><%= stats.upcoming || 0 %></span><span>Upcoming</span></div>
+  <div class="adm-stat <%= (stats.overdue > 0) ? 'adm-stat--warn' : '' %>"><span class="adm-stat-n"><%= stats.overdue || 0 %></span><span>Past due, unstarted</span></div>
+  <div class="adm-stat <%= (stats.escalated > 0) ? 'adm-stat--bad' : '' %>"><span class="adm-stat-n"><%= stats.escalated || 0 %></span><span>Escalated</span></div>
+  <div class="adm-stat"><span class="adm-stat-n"><%= stats.completed || 0 %></span><span>Completed</span></div>
+  <div class="adm-stat"><span class="adm-stat-n"><%= stats.no_shows || 0 %></span><span>No-shows</span></div>
+</div>
+
+<% if (!rows.length) { %>
+  <p class="adm-empty">No sessions booked yet.</p>
+<% } else { %>
+<table class="adm-table">
+  <thead>
+    <tr>
+      <th>When</th><th>Customer</th><th>Timeframe</th>
+      <th>Bathroom</th><th>Size</th><th>Format</th><th>Status</th>
+    </tr>
+  </thead>
+  <tbody>
+  <% rows.forEach(function (r) { %>
+    <% var isLive = r.status === 'booked' && new Date(r.starts_at) >= new Date();
+       var isLate = r.status === 'booked' && new Date(r.starts_at) <  new Date(); %>
+    <tr class="<%= r.escalated_at && r.status === 'booked' ? 'adm-row--bad' : (isLate ? 'adm-row--warn' : '') %>">
+      <td>
+        <a href="/admin/sessions/<%= encodeURIComponent(r.booking_ref) %>">
+          <%= new Date(r.starts_at).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) %>
+        </a>
+        <% if (r.escalated_at && r.status === 'booked') { %><br><strong class="adm-bad">⚠ ESCALATED</strong><% } %>
+      </td>
+      <td><%= r.name %><br><span class="adm-dim"><%= r.phone %></span></td>
+      <td>
+        <% if (r.timeframe === '2-4w') { %><span class="adm-pill adm-pill--hot"><%= labels.timeframe[r.timeframe] %></span>
+        <% } else if (r.timeframe) { %><%= labels.timeframe[r.timeframe] %>
+        <% } else { %><span class="adm-dim">—</span><% } %>
+      </td>
+      <td><%= labels.bathroom[r.bathroom_type] || '—' %></td>
+      <td><%= labels.size[r.approx_size] || '—' %></td>
+      <td><%= describe(r).label %></td>
+      <td><span class="adm-pill adm-pill--<%= r.status %>"><%= r.status %></span></td>
+    </tr>
+  <% }); %>
+  </tbody>
+</table>
+<% } %>
+
+<style>
+  .adm-stats{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 20px}
+  .adm-stat{background:#fff;border:1px solid #e5e7eb;border-radius:4px;padding:12px 18px;display:flex;flex-direction:column;min-width:120px}
+  .adm-stat-n{font-size:1.6rem;font-weight:700;color:#182840;line-height:1.1}
+  .adm-stat span:last-child{font-size:.8rem;color:#6b7280;margin-top:2px}
+  .adm-stat--warn{border-color:#b45309;background:#fffbeb}
+  .adm-stat--bad{border-color:#b91c1c;background:#fef2f2}
+  .adm-stat--bad .adm-stat-n{color:#b91c1c}
+  .adm-row--warn{background:#fffbeb}
+  .adm-row--bad{background:#fef2f2}
+  .adm-bad{color:#b91c1c;font-size:.78rem}
+  .adm-dim{color:#6b7280;font-size:.85rem}
+  .adm-pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:.75rem;background:#f3f4f6;color:#374151}
+  .adm-pill--hot{background:#dcfce7;color:#14532d;font-weight:600}
+  .adm-pill--booked{background:#dbeafe;color:#1e3a8a}
+  .adm-pill--started{background:#fef3c7;color:#78350f}
+  .adm-pill--completed{background:#dcfce7;color:#14532d}
+  .adm-pill--no_show{background:#fee2e2;color:#7f1d1d}
+  .adm-pill--cancelled{background:#e5e7eb;color:#4b5563}
+  .adm-flash{padding:10px 14px;border-radius:4px;margin:0 0 16px}
+  .adm-flash--ok{background:#f0fdf4;border:1px solid #15803d}
+  .adm-flash--error{background:#fef2f2;border:1px solid #b91c1c}
+  .adm-empty{color:#6b7280}
+</style>

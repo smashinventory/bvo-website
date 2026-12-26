@@ -53,6 +53,24 @@ router.post('/trade/:id/doc/:which/replace',
 router.post('/trade/:id/revoke',       tradeCtrl.adminRevoke);
 
 /* ── Dashboard ──────────────────────────────────────────────── */
+/* ── Design sessions (plan §3.1) ─────────────────────────────────
+   Below requireAdmin, which is what makes the photo route safe: those files
+   live OUTSIDE public/ and the only way to read one is an authenticated
+   request whose filename survives sessionUploads.resolveStored(). See
+   adminSessionsController.photo — same reasoning as /trade/:id/doc/:which
+   above.
+
+   Deeper paths first by habit. /sessions/:ref cannot swallow
+   /sessions/:ref/photo/:name (different segment count) but keeping the
+   specific ones above the generic one is how the trade routes read, and the
+   day someone adds /sessions/:ref/* the habit is already in place. */
+const adminSessions = require('../controllers/adminSessionsController');
+router.get ('/sessions/:ref/invite.ics',  adminSessions.invite);
+router.get ('/sessions/:ref/photo/:name', adminSessions.photo);
+router.post('/sessions/:ref/status',      adminSessions.setStatus);
+router.get ('/sessions/:ref',             adminSessions.detail);
+router.get ('/sessions',                  adminSessions.list);
+
 router.get('/', ctrl.dashboard);
 
 /* ── Products ───────────────────────────────────────────────── */

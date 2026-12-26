@@ -1,0 +1,241 @@
+'use strict';
+/* ───────────────────────────────────────────────────────────────────────────
+ * gate_design_sessions.js — the complimentary design session.
+ *
+ * ⚠️ RULE 14: EXECUTE THE DECISION, DO NOT GREP FOR IT. Every check below
+ * either runs the real function or parses the real file. A gate that greps for
+ * the word "sharp" proves nothing about whether a polyglot survives.
+ *
+ * Scope is deliberately the things that BITE, not everything that exists:
+ *   1. the upload pipeline actually destroys an embedded payload
+ *   2. the slot validator refuses a datetime nobody could have been offered
+ *   3. the questionnaire allow-lists refuse injected values
+ *   4. the dead-man switch exists and its disarm path is wired
+ *   5. the CSRF/multer ordering that broke /trade is not repeated
+ *   6. customer photos are not written anywhere public
+ * ─────────────────────────────────────────────────────────────────────────── */
+
+const fs    = require('fs');
+const path  = require('path');
+const sharp = require('sharp');
+
+const ROOT = path.resolve(__dirname, '..');
+
+/* ── WHY THIS SETS DB_PASS ───────────────────────────────────────────────
+ * Section 5 requires src/jobs/sessionReminders, which pulls config/database,
+ * which calls process.exit('FATAL: DB_PASS is not set') at require time. The
+ * mysql2 pool itself is lazy — no connection is dialled unless a query runs,
+ * and this gate runs none. Without the placeholder the gate dies mid-run and
+ * the dead-man switch goes unchecked, which is exactly how
+ * gate_orders_visibility.js (task #407) sat broken. Restored afterwards so
+ * nothing else in a suite run inherits it. */
+const SAVED_DB_PASS = process.env.DB_PASS;
+if (!process.env.DB_PASS) process.env.DB_PASS = 'gate-placeholder-no-connection-is-made';
+process.on('exit', () => {
+  if (SAVED_DB_PASS === undefined) delete process.env.DB_PASS;
+  else process.env.DB_PASS = SAVED_DB_PASS;
+});
+
+const red = s => `\x1b[31m${s}\x1b[0m`, grn = s => `\x1b[32m${s}\x1b[0m`;
+let pass = 0, fail = 0;
+function ok(cond, label, why) {
+  if (cond) { pass++; console.log('  ok   ' + label); }
+  else { fail++; console.log(red('  FAIL ') + label + (why ? '\n       ' + why : '')); }
+}
+const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+const slots   = require(path.join(ROOT, 'src/config/sessionSlots'));
+const meeting = require(path.join(ROOT, 'src/config/sessionMeeting'));
+const uploads = require(path.join(ROOT, 'src/utils/sessionUploads'));
+
+(async () => {
+
+console.log('\n--- 1. the upload pipeline destroys payloads, it does not just filter ---');
+{
+  const realJpeg = await sharp({ create: { width: 800, height: 600, channels: 3,
+    background: { r: 10, g: 20, b: 30 } } }).jpeg().toBuffer();
+  const polyglot = Buffer.concat([realJpeg, Buffer.from('<?php system($_GET["c"]); ?>')]);
+
+  /* The point of the whole design: a polyglot IS a valid image, so any
+     header-based filter passes it. If this ever starts returning null the
+     sniff has been tightened in a way that hides the real risk rather than
+     removing it. */
+  ok(uploads.sniff(polyglot) === 'jpeg',
+     'a polyglot passes the magic-byte sniff (it is a real JPEG)',
+     'if this fails, the sniff changed and the re-encode test below is the only defence left');
+
+  ok(uploads.sniff(Buffer.from('<?php system($_GET["c"]); ?>')) === null,
+     'a bare PHP file is refused by the sniff');
+  ok(uploads.sniff(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>')) === null,
+     'SVG is refused — it is XML and can carry script');
+
+  const { saved, rejected } = await uploads.processUploads([{ buffer: polyglot }]);
+  ok(saved.length === 1 && rejected === 0, 'the polyglot is accepted and re-encoded');
+
+  if (saved.length) {
+    const out = fs.readFileSync(path.join(uploads.UPLOAD_DIR, saved[0]));
+    ok(!out.includes(Buffer.from('<?php')),
+       'THE PAYLOAD DOES NOT SURVIVE THE RE-ENCODE',
+       'this is the load-bearing check in the entire file');
+    const meta = await sharp(out).metadata();
+    ok(meta.format === 'webp', 'output is a sharp-produced WebP, not the uploaded bytes');
+    ok(!meta.exif, 'EXIF is gone — including the GPS coordinates of a customer home');
+    fs.unlinkSync(path.join(uploads.UPLOAD_DIR, saved[0]));
+  }
+
+  /* Decompression bomb: small file, enormous declared dimensions. */
+  const bomb = await sharp({ create: { width: 9000, height: 9000, channels: 3,
+    background: { r: 0, g: 0, b: 0 } } }).png().toBuffer();
+  const br = await uploads.processUploads([{ buffer: bomb }]);
+  ok(br.saved.length === 0 && br.rejected === 1,
+     'a decompression bomb is refused before pixels are allocated');
+
+  for (const bad of ['../../../etc/passwd', '/etc/passwd', 'shell.php',
+                     'abc-000000000000000000000000.webp\0.php']) {
+    ok(uploads.resolveStored(bad) === null, `read-back refuses ${JSON.stringify(bad)}`);
+  }
+}
+
+console.log('\n--- 2. photos are never written anywhere the web server serves ---');
+{
+  ok(!uploads.UPLOAD_DIR.includes(`${path.sep}public${path.sep}`),
+     'UPLOAD_DIR is outside public/',
+     'public/images/uploads is served by express.static (server.js) and PHP exists on this host');
+  const ignore = read('.gitignore');
+  ok(/^private-uploads\/?$/m.test(ignore), 'private-uploads/ is gitignored');
+}
+
+console.log('\n--- 3. the posted datetime is a request, never a fact ---');
+{
+  const now = new Date(2026, 11, 28, 9, 0, 0);        // Monday 09:00
+  const shown = slots.displayedSlots(now, {}, 6);
+  ok(shown.length > 0, 'slots are offered at all');
+  ok(slots.isBookableSlot(now, shown[0].at.toISOString(), {}, 6),
+     'a slot that was offered is accepted');
+
+  const cases = [
+    ['Sunday',                new Date(2027, 0, 3, 13, 0)],
+    ['before opening (11am)', new Date(2026, 11, 28, 11, 0)],
+    ['after Saturday close',  new Date(2027, 0, 2, 16, 0)],
+    ['inside the notice window', new Date(2026, 11, 28, 10, 0)],
+  ];
+  for (const [label, d] of cases) {
+    ok(!slots.isBookableSlot(now, d.toISOString(), {}, 6), `refuses ${label}`);
+  }
+  ok(!slots.isBookableSlot(now, 'not-a-date', {}, 6), 'refuses garbage');
+  ok(!slots.isBookableSlot(now, new Date(2026, 11, 31, 12, 0).toISOString(),
+                           { '2026-12-31': 6 }, 6), 'refuses a day already at capacity');
+
+  /* Hours must match what the owner set on 2026-12-25. */
+  ok(slots.slotsPerDay(0) === 0, 'Sunday is closed');
+  ok(slots.slotsPerDay(1) === 5 && slots.slotsPerDay(5) === 5, 'Mon-Fri noon-5 gives 5 slots');
+  ok(slots.slotsPerDay(6) === 4, 'Saturday noon-4 gives 4 slots');
+
+  /* The display throttle: the owner's 1/1/2/3 spec. */
+  ok([0,1,2,3,4].map(slots.displayCountForOffset).join(',') === '1,1,2,3,3',
+     'display throttle is 1 today, 1 tomorrow, 2, then 3');
+  ok(slots.displayedSlots(now, {}, 6).length < slots.openSlots(now, {}, 6).length,
+     'fewer slots are SHOWN than are actually OPEN — the throttle is doing something');
+
+  /* Spread, not clustered. Regression guard: taking the first N of a single
+     contiguous window produced 12:00/13:00/14:00 on every date. */
+  const thu = slots.displayedSlots(now, {}, 6).filter(s => s.dayOffset === 3);
+  if (thu.length === 3) {
+    const hours = thu.map(s => s.at.getHours());
+    ok(hours[2] - hours[0] >= 3,
+       `a 3-slot day spreads across the window (got ${hours.join(', ')})`,
+       'clustered consecutive hours means spreadPick regressed to first-N');
+  }
+}
+
+console.log('\n--- 4. the questionnaire allow-lists are the validation ---');
+{
+  ok(slots.validAnswer('approx_size', '36') === '36', 'a real size passes');
+  ok(slots.validAnswer('approx_size', 'unsure') === 'unsure',
+     '"unsure" is a valid answer — it means the session is a measurement check');
+  for (const bad of ['<script>alert(1)</script>', '../../etc/passwd', '', null, 'DROP TABLE']) {
+    ok(slots.validAnswer('approx_size', bad) === null,
+       `approx_size refuses ${JSON.stringify(bad)}`);
+  }
+  ok(slots.validAnswer('timeframe', 'whenever') === null, 'timeframe refuses an unlisted value');
+  ok(slots.validAnswer('nonexistent_field', 'x') === null, 'an unknown field yields null');
+
+  /* The size buckets must track the catalogue, or the specialist cannot
+     pre-pull candidates from the answer. */
+  const pf = require(path.join(ROOT, 'src/config/pathFilters'));
+  const catalogueSizes = Object.values((pf.FACETS.size || {}).values || {});
+  const formSizes = Object.keys(slots.APPROX_SIZES).filter(k => k !== 'unsure');
+  ok(formSizes.every(s => catalogueSizes.includes(s)),
+     'every size on the form exists in the catalogue facets',
+     `form: ${formSizes.join(',')} | catalogue: ${catalogueSizes.join(',')}`);
+}
+
+console.log('\n--- 5. the dead-man switch, and the path that disarms it ---');
+{
+  const job = read('src/jobs/sessionReminders.js');
+  ok(/escalated_at IS NULL/.test(job) && /starts_at <= DATE_SUB/.test(job),
+     'the escalation selects unstarted sessions whose start time has passed');
+  ok(/SET escalated_at = NOW\(\)\s*\n?\s*WHERE id = \? AND escalated_at IS NULL/.test(job),
+     'the escalation claims each row conditionally, so a restart cannot double-send');
+
+  const admin = read('src/controllers/adminSessionsController.js');
+  ok(/started_at = NOW\(\)/.test(admin) && /status = \?/.test(admin),
+     'admin can mark a session started — this is what silences the alert');
+
+  const reminders = require(path.join(ROOT, 'src/jobs/sessionReminders'));
+  ok(typeof reminders.escalate === 'function', 'escalate() is exported and callable');
+  ok(reminders.ESCALATE_AFTER_MIN > 0 && reminders.ESCALATE_AFTER_MIN <= 10,
+     `escalation fires ${reminders.ESCALATE_AFTER_MIN} min after start, not hours later`);
+
+  /* Each reminder must be guarded by its own timestamp column. */
+  for (const col of ['remind_24h_at', 'remind_1h_at', 'confirm_sent_at']) {
+    ok(job.includes(col), `${col} is read or written by the job`);
+  }
+}
+
+console.log('\n--- 6. the CSRF / multer ordering that broke /trade is not repeated ---');
+{
+  const r = read('src/routes/designSession.js');
+  const iUpload = r.indexOf('uploadMiddleware');
+  const iCsrf   = r.indexOf('requireCsrf,');
+  ok(iUpload > -1 && iCsrf > -1 && iUpload < iCsrf,
+     'uploadMiddleware runs BEFORE requireCsrf',
+     'requireCsrf cannot read _csrf out of an unparsed multipart body — this is the exact '
+     + 'defect that made /trade/apply reject every applicant');
+  ok(/rateLimit|Limiter/.test(r), 'the public POST is rate limited');
+
+  const c = read('src/controllers/sessionsController.js');
+  ok(/replace\(\/\[\\r\\n\\t\\0\]\+\/g/.test(c),
+     'free text is stripped of CR/LF before it reaches email (header injection)');
+  ok(/website/.test(c) && /form_ts/.test(c), 'honeypot and signed-timestamp checks are present');
+  ok(/createHmac/.test(c), 'the timestamp is signed, not a bare number a script can set');
+}
+
+console.log('\n--- 7. the Google Meet seam has not leaked ---');
+{
+  ok(meeting.offeredModes().length >= 1, 'at least one meeting mode is offered');
+  ok(meeting.validMode('google_meet') === 'phone' || meeting.VIDEO_ENABLED,
+     'a video mode posted while video is disabled falls back to phone');
+  const p = await meeting.provision('google_meet', { ref: 'x', startsAt: new Date(), durationMin: 45 });
+  ok(p.provider === 'phone' || meeting.VIDEO_ENABLED,
+     'provision() degrades to phone rather than throwing when unprovisioned');
+
+  /* The seam's whole purpose: nothing outside it tests the provider. */
+  const leaked = [];
+  for (const d of ['src/controllers', 'src/jobs', 'src/routes', 'src/utils']) {
+    for (const f of fs.readdirSync(path.join(ROOT, d))) {
+      if (!f.endsWith('.js')) continue;
+      if (read(path.join(d, f)).includes('google_meet')) leaked.push(`${d}/${f}`);
+    }
+  }
+  ok(leaked.length === 0,
+     'no provider test outside sessionMeeting.js',
+     leaked.length ? `leaked into: ${leaked.join(', ')}` : '');
+}
+
+console.log('');
+console.log(`${pass} checks passed, ${fail} failed.`);
+if (fail) { console.log(red('\nRED.')); process.exit(1); }
+console.log(grn('GREEN.') + ' Design sessions hold.');
+
+})().catch(e => { console.error(red('\nGATE THREW: ') + e.stack); process.exit(1); });
