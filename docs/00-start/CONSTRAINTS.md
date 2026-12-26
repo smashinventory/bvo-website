@@ -333,3 +333,39 @@ branching pattern for the commands that have no single portable spelling.
 **And keep the must-stay-GREEN cases.** This was caught by one — a
 harmless edit that the gate should ignore. Without it the broken mutator
 would have sat there looking like a passing suite.
+
+### 28. ⚠️ Backticks inside `git commit -m "..."` are COMMAND SUBSTITUTION — they delete the text they wrap
+
+2026-12-25, `git_push_session_cron_fixes.sh`. The commit message explained a
+cron schedule and wrapped the expression in backticks for emphasis, the way
+one would in Markdown:
+
+```
+    So `5 * * * *` has the SAME worst-case latency as ...
+```
+
+`git commit -m` takes a DOUBLE-QUOTED string, and bash performs command
+substitution inside double quotes. So bash tried to execute `5 * * * *`,
+printed `line 17: 5: command not found`, substituted the empty result, and
+committed:
+
+```
+    So  has the SAME worst-case latency as ...
+```
+
+The push still succeeded — `set -e` does not trip on a failed substitution
+inside a string — so the only evidence was one line of stderr scrolling past
+between a green gate and a successful push. The commit on `main` is now
+missing the single expression the whole message was about. It was not worth
+a force-push to `main` (which would also retrigger the Hostinger deploy) to
+fix prose, so `658a6f2` stands with the gap.
+
+**The rule:** NO BACKTICKS in a `git commit -m` message. Ever. Use single
+quotes, 'like this', or just write the expression bare. The same applies to
+`$(...)`, to a bare `$VAR` (expands), and to `!` (history expansion in an
+interactive shell). Markdown habits are actively dangerous inside a
+double-quoted shell string.
+
+**Why it matters beyond typography:** these commit messages are the only
+durable record of WHY a decision was made. A message that silently loses its
+load-bearing clause is worse than a short one, because it reads as complete.
