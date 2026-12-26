@@ -116,6 +116,28 @@ console.log('\n--- 1. the upload pipeline destroys payloads, it does not just fi
     fs.unlinkSync(path.join(uploads.UPLOAD_DIR, saved[0]));
   }
 
+  /* ── The vulnerable decoders are blocked in libvips, not just refused by us.
+     sharp 0.33.5 carries seven advisories, all in decoders. Five are in GIF,
+     TIFF, VIPS and SVG loaders. RULE 14: this does not grep for block() — it
+     builds a real GIF and a real TIFF with sharp and proves libvips refuses to
+     decode them. If a future sharp upgrade drops the block, these go red. */
+  for (const [fmt, make] of [
+    ['GIF',  () => sharp({ create: { width: 8, height: 8, channels: 3,
+                                     background: { r: 1, g: 2, b: 3 } } }).gif().toBuffer()],
+    ['TIFF', () => sharp({ create: { width: 8, height: 8, channels: 3,
+                                     background: { r: 1, g: 2, b: 3 } } }).tiff().toBuffer()],
+  ]) {
+    let buf = null;
+    try { buf = await make(); } catch (_e) { buf = null; }   // encoder may also be absent
+    if (!buf) { ok(true, `${fmt} cannot even be produced here — nothing to decode`); continue; }
+    let decoded = true;
+    try { await sharp(buf).metadata(); } catch (_e) { decoded = false; }
+    ok(!decoded, `libvips refuses to DECODE ${fmt} — the loader is blocked, not just unsniffed`,
+       'sharp detects format from content, not from our sniff verdict');
+  }
+  ok(uploads.BLOCKED_LOADERS.includes('VipsForeignLoadSvg'),
+     'the SVG loader (librsvg CVE-2026-96889) is in the block list');
+
   /* Decompression bomb: small file, enormous declared dimensions. */
   const bomb = await sharp({ create: { width: 9000, height: 9000, channels: 3,
     background: { r: 0, g: 0, b: 0 } } }).png().toBuffer();

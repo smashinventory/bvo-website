@@ -56,11 +56,51 @@ const multer = require('multer');
  * without them, and the condition is logged loudly. Accepting un-re-encoded
  * bytes "just this once" is the exact failure this whole file exists to
  * prevent. */
+/** ⚠️ THE SNIFF IS OUR GATE; THIS IS LIBVIPS'. sharp 0.33.5 carries seven known
+ *  advisories, and every one of them lives in a DECODER. Five of the seven are
+ *  in loaders this form never accepts:
+ *
+ *    GIF / TIFF / VIPS  CVE-2026-33327, -33328, -35590, -35591 (fixed 0.35.0)
+ *    SVG (librsvg)      CVE-2026-96889                         (fixed 0.35.5)
+ *
+ *  sniff() already refuses all four formats, so in principle libvips never sees
+ *  them. This blocks the loaders anyway, because "in principle" is doing a lot
+ *  of work in that sentence: sharp detects format from content, not from our
+ *  verdict, and a sniff bug or a container that reads as JPEG and decodes as
+ *  something else would hand attacker bytes straight to the vulnerable code.
+ *  Two independent refusals, and this one is enforced by the library.
+ *
+ *  ⚠️ STILL REACHABLE: the two libheif advisories (GHSA-g89c-p67h-r497,
+ *  GHSA-2jg2-4ch7-h545, fixed in sharp 0.35.4). HEIC is deliberately NOT
+ *  blocked here because it is what an iPhone produces. The real fix is sharp
+ *  0.35.6, which needs Node >= 20.9.0 — this server is on 20.3.0. See task
+ *  #467. Until then this is a known, accepted, written-down exposure, not an
+ *  oversight. */
+const BLOCKED_LOADERS = Object.freeze([
+  'VipsForeignLoadNsgif',   // GIF
+  'VipsForeignLoadTiff',    // TIFF
+  'VipsForeignLoadVips',    // native .v
+  'VipsForeignLoadSvg',     // SVG via librsvg
+]);
+
+function blockUnusedLoaders(s) {
+  /* Never allowed to throw: a failure here must not stop the module loading.
+     block() exists from sharp 0.32.4; older or patched builds may not have it. */
+  try {
+    if (s && typeof s.block === 'function') s.block({ operation: BLOCKED_LOADERS.slice() });
+  } catch (err) {
+    console.error('[sessionUploads] could not block unused libvips loaders: ' + err.message);
+  }
+}
+
 let _sharp = null, _sharpTried = false;
 function getSharp() {
   if (_sharpTried) return _sharp;
   _sharpTried = true;
-  try { _sharp = require('sharp'); }
+  try {
+    _sharp = require('sharp');
+    blockUnusedLoaders(_sharp);
+  }
   catch (err) {
     _sharp = null;
     console.error('[sessionUploads] sharp is unavailable — PHOTO UPLOADS ARE '
@@ -191,4 +231,5 @@ function resolveStored(name) {
 module.exports = {
   uploadMiddleware, processUploads, resolveStored, sniff,
   UPLOAD_DIR, MAX_FILES, MAX_BYTES, MAX_TOTAL_BYTES, MAX_INPUT_PIXELS,
+  BLOCKED_LOADERS,
 };
