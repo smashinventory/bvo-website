@@ -38,6 +38,7 @@ FILES=(
   "src/jobs/sessionReminders.js"
   "src/routes/designSession.js"
   "package.json"
+  "session_reminders.sh"
 )
 
 backup_all() { for f in "${FILES[@]}"; do cp "$f" "$TMP/$(echo "$f" | tr / _)"; done; }
@@ -130,7 +131,18 @@ mutate "sharp hoisted back to a top-level require" \
   "src/utils/sessionUploads.js" \
   's!function getSharp\(\) \{!function _getSharpDisabled() {!'
 
-# 8. The exact defect that made /trade/apply reject every applicant.
+# 8. Half-hour slots would start off the hour, so a cron at minute 5 would no
+#    longer catch the escalation promptly. The gate must notice.
+mutate "SLOT_STEP_MINS dropped to 30 — slots leave the hour" \
+  "src/config/sessionSlots.js" \
+  's!const SLOT_STEP_MINS = 60;!const SLOT_STEP_MINS = 30;!'
+
+# 9. The schedule in the script drifting away from the grid it depends on.
+mutate "cron line changed back to every minute" \
+  "session_reminders.sh" \
+  's!^#   5 \* \* \* \* !#   * * * * * !m'
+
+# 10. The exact defect that made /trade/apply reject every applicant.
 mutate "requireCsrf hoisted above multer" \
   "src/routes/designSession.js" \
   's{\(req, res, next\) => sessions\.uploadMiddleware}{requireCsrf, (req, res, next) => sessions.uploadMiddleware}'

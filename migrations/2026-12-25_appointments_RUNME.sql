@@ -4,6 +4,31 @@
 --  Plan item §3.1 / 1A.3. Run through phpMyAdmin. Safe to re-run:
 --  CREATE TABLE IF NOT EXISTS throughout, no backfill, no data touched.
 --
+--  ✅ RAN 2026-12-25 against u222311468_BVO_website. This file now matches
+--     what is actually in the database, including the two corrections below.
+--
+--  ⚠️ THIS SERVER IS MariaDB, NOT MySQL, AND THE GRANTS ARE RESTRICTED.
+--
+--  WHAT ACTUALLY FAILED: the verification block, which queried
+--  INFORMATION_SCHEMA.STATISTICS. This database user is denied access to
+--  information_schema (#1044), and phpMyAdmin aborts the WHOLE BATCH at the
+--  first error — so the CREATE never ran even though the error message
+--  displayed the CREATE statement. The table did not exist afterwards.
+--  Verification now uses SHOW INDEX, which reads the table directly and
+--  needs no extra privilege.
+--
+--  WHAT DID NOT FAIL, CONTRARY TO MY FIRST GUESS: the JSON column type.
+--  2026-10-12_order_deletions and 2026-10-19_customer_outreach both declare
+--  JSON columns and both ran on this database, so MariaDB here is >= 10.2
+--  and accepts it. photo_paths is nonetheless declared LONGTEXT, because in
+--  MariaDB JSON is only an ALIAS for LONGTEXT — identical storage, one less
+--  version dependency, and no behaviour change. The read path in
+--  adminSessionsController already handles a string or an object.
+--
+--  LESSON FOR THE NEXT MIGRATION: run the DDL on its own. A verification
+--  query that fails takes the schema change down with it, and the error it
+--  prints may name the wrong statement.
+--
 --  WHAT THIS IS FOR
 --  ────────────────
 --  A free 45-minute design session, booked from the storefront. It is NOT
@@ -69,9 +94,10 @@ CREATE TABLE IF NOT EXISTS appointments (
   timeframe         VARCHAR(16)  NULL,   -- 2-4w|4-6w|6-8w|later
   notes             TEXT         NULL,
 
-  -- uploaded photos: JSON array of filenames, resolved against the
+  -- uploaded photos: a JSON array of filenames, resolved against the
   -- non-public upload dir. Filenames are generated, never the original.
-  photo_paths       JSON         NULL,
+  -- ⚠️ LONGTEXT, not JSON — see the MariaDB note in the header.
+  photo_paths       LONGTEXT     NULL,
 
   -- how the session is held.
   --
@@ -128,14 +154,19 @@ CREATE TABLE IF NOT EXISTS appointments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
--- ── Verification. Expect: table exists, 0 rows, 5 indexes. ────────────
-SELECT DATABASE() AS db_in_use;
-
-SELECT COUNT(*) AS rows_now FROM appointments;
-
-SELECT INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols
-  FROM INFORMATION_SCHEMA.STATISTICS
- WHERE TABLE_SCHEMA = DATABASE()
-   AND TABLE_NAME   = 'appointments'
- GROUP BY INDEX_NAME
- ORDER BY INDEX_NAME;
+-- ── Verification ──────────────────────────────────────────────────────
+--
+-- ⚠️ RUN THESE SEPARATELY, AFTER the CREATE above has returned. Do not
+-- paste them in the same batch: phpMyAdmin stops the batch at the first
+-- error, so a verification query that fails on a privilege takes the
+-- schema change with it. That is exactly what happened the first time.
+--
+-- Expect: the table exists, 0 rows, and 6 index entries — PRIMARY,
+-- uq_booking_ref, idx_due (2 rows, one per column), idx_timeframe (2),
+-- idx_email, idx_phone.
+--
+--   SELECT COUNT(*) AS rows_now FROM appointments;
+--   SHOW INDEX FROM appointments;
+--
+-- SHOW INDEX is used rather than INFORMATION_SCHEMA.STATISTICS because
+-- this database user is denied access to information_schema (#1044).

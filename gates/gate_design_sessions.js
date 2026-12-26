@@ -243,6 +243,27 @@ console.log('\n--- 5. the dead-man switch, and the path that disarms it ---');
   ok(reminders.ESCALATE_AFTER_MIN > 0 && reminders.ESCALATE_AFTER_MIN <= 10,
      `escalation fires ${reminders.ESCALATE_AFTER_MIN} min after start, not hours later`);
 
+  /* ── The cron's PHASE depends on every slot starting at minute 0. ────────
+     session_reminders.sh runs at minute 5 because the escalation threshold is
+     5 minutes and starts are always on the hour, which makes hourly polling
+     exactly as prompt as every-minute polling. RULE 14: this does not read the
+     comment, it generates the real slot grid and checks the minute hand. If a
+     half-hour step or window ever lands, this goes red and the cron expression
+     must change with it. */
+  const mins = new Set(slots.candidateSlots(new Date(2026, 11, 28, 9, 0, 0))
+    .map(s => s.at.getMinutes()));
+  ok(mins.size === 1 && mins.has(0),
+     'every slot starts at minute 0 — the cron may stay hourly at minute 5',
+     `found minutes ${[...mins].join(',')}; sessions can now start off the hour, `
+     + 'so minute 5 no longer catches them — update session_reminders.sh');
+  ok(slots.SLOT_STEP_MINS === 60,
+     'SLOT_STEP_MINS is still 60, which is what the cron phase assumes');
+
+  const sh = read('session_reminders.sh');
+  ok(/^#\s+5 \* \* \* \* /m.test(sh),
+     'the documented cron line is hourly at minute 5',
+     'the schedule in the script header must match the grid proved above');
+
   /* Each reminder must be guarded by its own timestamp column. */
   for (const col of ['remind_24h_at', 'remind_1h_at', 'confirm_sent_at']) {
     ok(job.includes(col), `${col} is read or written by the job`);
