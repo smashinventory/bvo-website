@@ -63,7 +63,7 @@ const THEME_SECS = [
   { key:'global',  label:'Global Settings' },
 ];
 // Static (non-duplicatable) section keys — order matters for the default layout
-const _STATIC_KEYS = ['scrolling_ticker','hero','hero_mobile','value_bar','sample_banner','brand_logos','categories_section','bundle_teaser','featured_section','featured_models','image_with_text','video_text','before_after','trust_band','parallax','testimonials','newsletter'];
+const _STATIC_KEYS = ['scrolling_ticker','hero','hero_mobile','value_bar','sample_banner','brand_logos','categories_section','bundle_teaser','design_session','featured_section','featured_models','image_with_text','video_text','before_after','trust_band','parallax','testimonials','newsletter'];
 /* Keep in step with DUPLICATABLE_BASES in adminController.themeDuplicate
    and _DUPL_BASES in views/pages/index.ejs. */
 const _DUPL_BASES  = new Set(['image_with_text','before_after','video_text','trust_band','parallax','testimonials',
@@ -97,6 +97,7 @@ const TEMPLATE_META = {
   value_bar:          { label:'Value Bar', desc:'Free Shipping / Secure Checkout / Easy Returns / Expert Support \u2014 the strip under the hero' },
   sample_banner:      { label:'Free Samples Banner', desc:'2 free samples offer \u2014 links to /collections/samples' },
   bundle_teaser:      { label:'Bundle Builder Teaser', desc:'James Martin bundle promo — links to /bundle-builder' },
+  design_session:     { label:'Design Session', desc:'Free consultation offer — links to /design-session' },
   featured_section:   { label:'Featured Products',     desc:'Handpicked product grid' },
   featured_models:    { label:'Featured Models',       desc:'Model collection carousel with swatches' },
   image_with_text:    { label:'Image with Text',       desc:'Split image + copy block' },
@@ -143,6 +144,7 @@ function secIcon(key) {
     value_bar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>',
     sample_banner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>',
     bundle_teaser: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+    design_session: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.6-4.9A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/></svg>',
     featured_section:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="2" width="9" height="9" rx="1"/><rect x="13" y="2" width="9" height="9" rx="1"/><rect x="2" y="13" width="9" height="9" rx="1"/><rect x="13" y="13" width="9" height="9" rx="1"/></svg>',
     featured_models:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><line x1="13" y1="9" x2="19" y2="9"/><line x1="13" y1="12" x2="19" y2="12"/><line x1="13" y1="15" x2="17" y2="15"/></svg>',
     image_with_text:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>',
@@ -356,7 +358,7 @@ function teTextGroup(pk, d, base) {
    the bottom of this file cannot drift apart - one list, read twice. */
 var TEXT_GROUP_SECTIONS = ['categories_section','featured_section','featured_models',
                            'before_after','testimonials','sample_banner',
-                           'bundle_teaser','newsletter'];
+                           'bundle_teaser','design_session','newsletter'];
 
 function teToggle(name,label,checked,compact){
   var cls=compact?'te4-toggle compact':'te4-toggle'; var chk=checked?'checked':'';
@@ -2258,6 +2260,41 @@ function teImage(imgName,altName,imgValue,altValue,label,compact){
             <div class="te4-section-label">Button style</div>
             <%- teButtonStyle('bundle_teaser.cta_style', 'Button style', btsec.cta_style, 'navy', t) %>
 </div>
+
+          <!-- ── DESIGN SESSION ─────────────────────────────── -->
+          <div class="te4-panel" id="panel-design_session">
+            <% const dssec=t.design_session||{}; %>
+            <p class="te4-panel-desc">The complimentary design session offer, linking to <strong>/design-session</strong>. Sits directly below the Bundle Builder teaser — the person who has just been told to assemble four pieces themselves is the one most likely to want help.</p>
+            <p class="te4-hint" style="margin-bottom:10px">Ships <strong>off</strong>. The copy below is a draft; turn it on once the wording is approved. The product page and bundle builder carry their own fixed prompts and are not affected by this switch.</p>
+            <%- teToggle('design_session.enabled','Show section',dssec.enabled===true) %>
+            <div class="te4-section-label">Section copy</div>
+            <%- teField('text','design_session.eyebrow','Eyebrow',dssec.eyebrow||'Complimentary') %>
+            <%- teField('text','design_session.heading','Heading',dssec.heading||'Not sure what fits? Book a free design session.') %>
+            <%- teHeadingLevel('design_session.heading_level', dssec.heading_level||'h2') %>
+            <%- teField('textarea','design_session.subtitle','Subtitle / body',dssec.subtitle) %>
+            <div class="te4-section-label" style="margin-top:1.25rem">Reassurance points</div>
+            <p class="te4-hint" style="margin-bottom:8px">Short phrases shown with a tick. Leave one blank to drop it.</p>
+            <%- teField('text','design_session.point1','Point 1',dssec.point1||'Free, no obligation') %>
+            <%- teField('text','design_session.point2','Point 2',dssec.point2||'45 minutes, by phone') %>
+            <%- teField('text','design_session.point3','Point 3',dssec.point3||'Real candidates, not a catalogue') %>
+            <div class="te4-section-label" style="margin-top:1.25rem">Button</div>
+            <%- teField('text','design_session.cta_text','CTA label',dssec.cta_text||'Book a Free Session') %>
+            <p class="te4-panel-desc" style="margin-top:.25rem">Button always links to <code>/design-session</code></p>
+            <div class="te4-field" style="margin-top:.5rem;padding-top:.75rem;border-top:1px solid var(--te-border)">
+              <label>Visible on</label>
+              <select name="design_session.show_on" class="te4-select">
+                <option value="all"     <%=(dssec.show_on||'all')==='all'    ?'selected':''%>>All devices</option>
+                <option value="desktop" <%=dssec.show_on==='desktop'         ?'selected':''%>>Desktop only</option>
+                <option value="tablet"  <%=dssec.show_on==='tablet'          ?'selected':''%>>Tablet only</option>
+                <option value="mobile"  <%=dssec.show_on==='mobile'          ?'selected':''%>>Mobile only</option>
+              </select>
+            </div>
+            <%- teAlignment('design_session.text_align', (t.design_session||{}).text_align || 'center') %>
+            <%- teSectionLayout('design_session', t.design_session||{}) %>
+            <%- teTextGroup('design_session', t.design_session||{}, 'design_session') %>
+            <div class="te4-section-label">Button style</div>
+            <%- teButtonStyle('design_session.cta_style', 'Button style', dssec.cta_style, 'navy', t) %>
+          </div>
 
           <!-- ── FEATURED PRODUCTS ──────────────────────────── -->
           <div class="te4-panel" id="panel-featured_section">

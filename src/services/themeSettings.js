@@ -1813,12 +1813,52 @@ const DEFAULTS = {
      asked for it. It is the cheapest thing on the site to say yes to, so
      it earns the position above the vanity merchandising — someone who
      is not ready to spend $2,000 can still take a step here. */
+  /* design_session sits AFTER bundle_teaser deliberately. Someone who has
+     just read "mix and match four pieces yourself" is the person most likely
+     to want help doing it — the offer answers the hesitation the section
+     above creates. It is also below the fold, which is correct: this is a
+     45-minute appointment, not an impulse. The hero keeps its low-friction
+     "Talk to an Expert" -> /text-us for cold traffic. Decided 2026-12-26. */
   homepage_section_order: [
     'scrolling_ticker','hero','hero_mobile','value_bar','sample_banner','brand_logos',
-    'categories_section','bundle_teaser',
+    'categories_section','bundle_teaser','design_session',
     'featured_section','featured_models','image_with_text','video_text','before_after',
     'trust_band','parallax','testimonials','newsletter',
   ],
+
+  /* ── COMPLIMENTARY DESIGN SESSION ─────────────────────────────────
+     The White Glove offer, given its own homepage section rather than
+     squeezed into the hero.
+
+     WHY NOT THE HERO. The hero's second CTA reads "Talk to an Expert" and
+     opens /text-us. A homepage visitor is cold; texting is a low-friction
+     yes. Pointing those same words at a form that asks for name, email,
+     phone, bathroom type, size, timeframe and photos is a much larger ask
+     at zero commitment, and it reads as a bait-and-switch because the
+     button never said "book". The session converts where intent is already
+     high — the product page and the bundle builder, which is where the
+     other three entry points live.
+
+     Section defaults OFF (enabled:false). The copy below is a draft; the
+     owner turns it on in the Theme Editor once the wording is approved,
+     which is the same pattern the hero rewrite used. */
+  design_session: {
+    text_align: '', max_width: '', padding_top: '', padding_bottom: '',
+    heading_level: 'h2',
+    enabled: false,
+    show_on: 'all',
+    text_manual: false,
+    heading_size: 36, heading_color: '#182840',
+    body_size:    14, body_color:    '#6B717F',
+    eyebrow:  'Complimentary',
+    heading:  'Not sure what fits? Book a free design session.',
+    subtitle: 'Forty-five minutes with someone who does this every day. Send a photo and your rough measurements beforehand and we will have real options ready before we speak.',
+    point1: 'Free, no obligation',
+    point2: '45 minutes, by phone',
+    point3: 'Real candidates, not a catalogue',
+    cta_style: 'navy',
+    cta_text:  'Book a Free Session',
+  },
 
   /* ── FREE SAMPLES BANNER ──────────────────────────────────────────
      The acquisition driver for the sample offer. A section rather than

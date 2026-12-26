@@ -378,3 +378,58 @@ p.section-title,p.newsletter-heading,p.product-title,p.cat-title{margin-top:0}p.
    Specificity 0,2,0 beats .co-sum-row's 0,1,0, so this wins wherever it
    is loaded from and does not need !important. */
 .co-sum-coupon[hidden]{display:none}
+
+/* ==== DESIGN SESSION ENTRY POINTS (added 2026-12-26) =================
+   Two surfaces, one visual language:
+     .ds-inline   utility line on the product page and bundle builder
+     .design-session-section  homepage section (Theme Editor controlled)
+
+   .ds-inline is deliberately NOT a card and NOT a button row. It sits
+   among merchandising, so it has to read as help rather than as another
+   product. A tinted rule-bounded strip does that; a bordered card with a
+   filled button competes with the Add to Cart above it.
+   ==================================================================== */
+.ds-inline{
+  display:flex; align-items:flex-start; gap:.85rem;
+  max-width:1200px; margin:2.5rem auto; padding:1.05rem 1.25rem;
+  background:#F7F5F1; border-left:3px solid #C9A227; border-radius:4px;
+}
+.ds-inline-icon{ flex:0 0 auto; margin-top:.15rem; color:#182840; }
+.ds-inline-text{
+  flex:1 1 auto; margin:0;
+  font-size:.95rem; line-height:1.5; color:#4A4F5A;
+}
+.ds-inline-text strong{ color:#182840; }
+.ds-inline-link{
+  flex:0 0 auto; align-self:center; white-space:nowrap;
+  font-size:.9rem; font-weight:600; color:#182840;
+  text-decoration:underline; text-underline-offset:3px;
+}
+.ds-inline-link:hover{ color:#C9A227; }
+
+/* Phone: the link becomes its own line rather than squeezing the copy to
+   three words per row. Icon stays with the text it labels. */
+@media (max-width:640px){
+  .ds-inline{ flex-wrap:wrap; gap:.6rem; padding:1rem; margin:1.75rem auto; }
+  .ds-inline-text{ flex:1 1 100%; order:2; }
+  .ds-inline-icon{ order:1; }
+  .ds-inline-link{ flex:1 1 100%; order:3; align-self:flex-start; }
+}
+
+/* ── Homepage section ───────────────────────────────────────────── */
+.design-session-section{ text-align:center; }
+.ds-points{
+  list-style:none; margin:1.5rem 0 0; padding:0;
+  display:flex; justify-content:center; flex-wrap:wrap; gap:1rem 2.25rem;
+}
+.ds-point{
+  display:flex; align-items:center; gap:.5rem;
+  font-size:.95rem; color:#4A4F5A;
+}
+.ds-tick{ flex:0 0 auto; color:#1E7A4B; }
+.ds-cta-wrap{ margin-top:1.75rem; }
+
+@media (max-width:640px){
+  .ds-points{ flex-direction:column; align-items:flex-start; gap:.65rem;
+              max-width:22rem; margin-inline:auto; text-align:left; }
+}

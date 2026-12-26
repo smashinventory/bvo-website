@@ -26,6 +26,7 @@ const brevo   = require('../services/brevoService');
    bans a second copy, and it caught this file on first run — see a0cb0a3, where
    four files had copied the host back in and the environments silently split. */
 const siteUrl = require('../utils/siteUrl');
+const { takeFlash } = require('../utils/flash');
 const { safeQuery } = require('../db/query')('sessions');
 
 exports.uploadMiddleware = uploads.uploadMiddleware;
@@ -94,12 +95,11 @@ exports.bookingPage = async (req, res, next) => {
          for itself, so enabling video later is a flag flip in sessionMeeting. */
       modes:         meeting.offeredModes(),
       providerNames: meeting.PROVIDERS,
-      flash: req.session ? req.session.flash : null,
+      flash: takeFlash(req),
       /* Honeypot + timestamp. See submit(). The timestamp is signed so it
          cannot simply be back-dated by hand. */
       formTs: signTs(Date.now()),
     });
-    if (req.session) req.session.flash = null;
   } catch (err) { next(err); }
 };
 

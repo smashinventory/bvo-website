@@ -1425,6 +1425,32 @@
 </section>
 <% } %>
 
+<%# ── DESIGN SESSION PROMPT ───────────────────────────────────────────
+     Highest-intent placement on the site. Someone this far down a product
+     page is weighing a specific piece against a specific bathroom, and
+     "will it actually fit" is the question that stalls the purchase. That
+     is exactly what the session answers.
+
+     ABOVE "Complete the Look", not below the related grid: the doubt
+     arrives while they are still looking at this product, not after they
+     have been shown four more. One line, no image, so it reads as help
+     rather than another thing to buy.
+
+     Hardcoded rather than a theme setting. The homepage block is owner-
+     tunable because it is merchandising; this is a utility line that
+     should not be possible to leave half-configured on 5,000 pages. %>
+<aside class="ds-inline" aria-label="Free design session">
+  <svg class="ds-inline-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"
+       fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.6-4.9A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/>
+  </svg>
+  <p class="ds-inline-text">
+    <strong>Not sure this is the right size?</strong>
+    Book a free 45-minute design session — send a photo and your measurements, and we will have real options ready before we speak.
+  </p>
+  <a class="ds-inline-link" href="/design-session">Book a free session</a>
+</aside>
+
 <!-- Complete the Look — same-collection JM mirrors (vanity pages only) -->
 <% if (suggestedMirrors && suggestedMirrors.length > 0) { %>
 <section class="related-section" aria-labelledby="ctl-heading">

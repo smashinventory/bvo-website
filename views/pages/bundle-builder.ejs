@@ -39,6 +39,27 @@
     </div>
   </header>
 
+  <%# ── DESIGN SESSION PROMPT ─────────────────────────────────────
+       Placed ABOVE step 1, not at the end. Someone who abandons this
+       builder does it early — at "pick your cabinet", facing 5,000 SKUs
+       with no idea which width is right. Offering help after they have
+       already configured four pieces is offering it to the people who
+       did not need it.
+
+       Same markup and class as the product page so there is one rule to
+       maintain, not two that drift. %>
+  <aside class="ds-inline" aria-label="Free design session">
+    <svg class="ds-inline-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"
+         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.6-4.9A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/>
+    </svg>
+    <p class="ds-inline-text">
+      <strong>Rather have help picking?</strong>
+      A free 45-minute design session gets you a shortlist that fits your actual bathroom — bring a photo and rough measurements.
+    </p>
+    <a class="ds-inline-link" href="/design-session">Book a free session</a>
+  </aside>
+
   <!-- ── Steps ──────────────────────────────────────────────────── -->
   <div class="bb-steps">
 

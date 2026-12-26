@@ -14,6 +14,7 @@ const slots   = require('../config/sessionSlots');
 const meeting = require('../config/sessionMeeting');
 const uploads = require('../utils/sessionUploads');
 const { sessionInvite } = require('../utils/ics');
+const { takeFlash }     = require('../utils/flash');
 
 /* ── GET /admin/sessions ────────────────────────────────────────────────── */
 exports.list = async (req, res, next) => {
@@ -51,9 +52,12 @@ exports.list = async (req, res, next) => {
         timeframe: slots.TIMEFRAMES,
       },
       describe: meeting.describe,
-      flash: req.session ? req.session.flash : null,
+      /* Read-and-clear BEFORE render. Clearing afterwards leaves the flash
+         alive if the render never completes, which is how "Theme settings
+         saved." followed an admin from the Theme Editor onto an unrelated
+         session page on 2026-12-26. */
+      flash: takeFlash(req),
     });
-    if (req.session) req.session.flash = null;
   } catch (err) { next(err); }
 };
 
@@ -78,9 +82,8 @@ exports.detail = async (req, res, next) => {
         size:      slots.APPROX_SIZES[appt.approx_size]     || null,
         timeframe: slots.TIMEFRAMES[appt.timeframe]         || null,
       },
-      flash: req.session ? req.session.flash : null,
+      flash: takeFlash(req),
     });
-    if (req.session) req.session.flash = null;
   } catch (err) { next(err); }
 };
 
