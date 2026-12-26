@@ -17,7 +17,16 @@
 
 const fs    = require('fs');
 const path  = require('path');
-const sharp = require('sharp');
+
+/* ⚠️ DO NOT HOIST THIS BACK TO A BARE require('sharp'). The first version of
+ * this gate did, and it died with MODULE_NOT_FOUND on the owner's machine —
+ * because sharp was never in package.json, and had only ever resolved from a
+ * global tool directory in the authoring environment. The crash was the lucky
+ * part: the same missing module would have taken the entire storefront down at
+ * boot on the server. The gate now reports the absence instead of dying of it,
+ * and checks package.json so the cause is named rather than guessed at. */
+let sharp = null;
+try { sharp = require('sharp'); } catch (_e) { sharp = null; }
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -50,6 +59,30 @@ const uploads = require(path.join(ROOT, 'src/utils/sessionUploads'));
 
 (async () => {
 
+console.log('\n--- 0. the upload pipeline has the module it depends on ---');
+{
+  /* The defect this section exists for: sharp used at runtime but absent from
+     package.json, so it works wherever it happens to be installed globally and
+     nowhere else. A dependency that is not declared is not a dependency. */
+  const pkg = JSON.parse(read('package.json'));
+  ok(!!(pkg.dependencies && pkg.dependencies.sharp),
+     'sharp is a declared runtime dependency in package.json',
+     'src/utils/sessionUploads.js requires it; undeclared, it installs nowhere');
+
+  ok(/function getSharp\(\)/.test(read('src/utils/sessionUploads.js')),
+     'sharp is required lazily, so its absence cannot stop the server booting',
+     'sessionUploads <- sessionsController <- routes/designSession <- server.js: '
+     + 'a throw at require time takes down the whole storefront, not just the form');
+
+  ok(!!sharp,
+     'sharp actually resolves here',
+     'PHOTO UPLOADS WILL BE REFUSED until this is fixed — bookings still work. '
+     + 'Run: npm install sharp   (sections testing the re-encode are skipped)');
+}
+
+if (!sharp) {
+  console.log('\n--- 1. SKIPPED: no sharp, nothing to test the re-encode with ---');
+} else {
 console.log('\n--- 1. the upload pipeline destroys payloads, it does not just filter ---');
 {
   const realJpeg = await sharp({ create: { width: 800, height: 600, channels: 3,
@@ -94,6 +127,7 @@ console.log('\n--- 1. the upload pipeline destroys payloads, it does not just fi
                      'abc-000000000000000000000000.webp\0.php']) {
     ok(uploads.resolveStored(bad) === null, `read-back refuses ${JSON.stringify(bad)}`);
   }
+}
 }
 
 console.log('\n--- 2. photos are never written anywhere the web server serves ---');

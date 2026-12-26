@@ -37,6 +37,7 @@ FILES=(
   "src/config/sessionSlots.js"
   "src/jobs/sessionReminders.js"
   "src/routes/designSession.js"
+  "package.json"
 )
 
 backup_all() { for f in "${FILES[@]}"; do cp "$f" "$TMP/$(echo "$f" | tr / _)"; done; }
@@ -117,7 +118,19 @@ mutate "escalation claim no longer conditional" \
   "src/jobs/sessionReminders.js" \
   's{WHERE id = \? AND escalated_at IS NULL}{WHERE id = ?}'
 
-# 6. The exact defect that made /trade/apply reject every applicant.
+# 6. The defect that actually shipped: sharp used at runtime and declared
+#    nowhere, so it resolves only where it happens to be installed globally.
+mutate "sharp undeclared in package.json" \
+  "package.json" \
+  's!    "sharp": "\^0\.33\.5",\n!!'
+
+# 7. The guard that keeps a missing sharp from taking the storefront down at
+#    boot, removed.
+mutate "sharp hoisted back to a top-level require" \
+  "src/utils/sessionUploads.js" \
+  's!function getSharp\(\) \{!function _getSharpDisabled() {!'
+
+# 8. The exact defect that made /trade/apply reject every applicant.
 mutate "requireCsrf hoisted above multer" \
   "src/routes/designSession.js" \
   's{\(req, res, next\) => sessions\.uploadMiddleware}{requireCsrf, (req, res, next) => sessions.uploadMiddleware}'

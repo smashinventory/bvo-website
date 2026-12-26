@@ -40,7 +40,35 @@ const path   = require('path');
 const fs     = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
-const sharp  = require('sharp');
+
+/* ⚠️ SHARP IS REQUIRED LAZILY, AND ITS ABSENCE MUST NEVER BOOT-LOOP THE SITE.
+ * This was shipped once with a bare top-level `require('sharp')` and sharp was
+ * not in package.json at all. It resolved in the authoring environment from a
+ * global tool directory, so every local test passed. On the server that require
+ * throws at startup, and because sessionUploads <- sessionsController <-
+ * routes/designSession <- server.js, the throw takes down THE WHOLE STOREFRONT,
+ * not just the booking form. A photo upload is a nice-to-have; the storefront
+ * is not.
+ *
+ * The fallback is REFUSE, never pass through. sharp is the only thing standing
+ * between a polyglot and the disk, so with sharp unavailable there is no safe
+ * way to accept a photo — the files are dropped, the booking still completes
+ * without them, and the condition is logged loudly. Accepting un-re-encoded
+ * bytes "just this once" is the exact failure this whole file exists to
+ * prevent. */
+let _sharp = null, _sharpTried = false;
+function getSharp() {
+  if (_sharpTried) return _sharp;
+  _sharpTried = true;
+  try { _sharp = require('sharp'); }
+  catch (err) {
+    _sharp = null;
+    console.error('[sessionUploads] sharp is unavailable — PHOTO UPLOADS ARE '
+      + 'BEING REFUSED. Bookings still work. Fix with: npm install sharp. '
+      + 'Reason: ' + err.message);
+  }
+  return _sharp;
+}
 
 /* ── Limits ─────────────────────────────────────────────────────────────── */
 const MAX_FILES       = 6;
@@ -102,6 +130,13 @@ async function processUploads(files) {
   const saved = [];
   let rejected = 0;
   if (!Array.isArray(files) || files.length === 0) return { saved, rejected };
+
+  /* ⚠️ NO SHARP, NO PHOTOS. The re-encode is the only thing that destroys an
+     embedded payload, so without it the safe behaviour is to drop every file
+     and let the booking through. Writing the original bytes instead would be
+     the exact remote-code-execution path this file was written to close. */
+  const sharp = getSharp();
+  if (!sharp) return { saved, rejected: files.length };
 
   await fs.promises.mkdir(UPLOAD_DIR, { recursive: true });
 
