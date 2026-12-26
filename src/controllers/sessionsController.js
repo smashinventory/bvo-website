@@ -31,16 +31,32 @@ const { safeQuery } = require('../db/query')('sessions');
 exports.uploadMiddleware = uploads.uploadMiddleware;
 
 /** Sessions a day can still take, keyed YYYY-MM-DD, for the horizon. */
+/* ⚠️ BUCKETED IN JS, NOT BY MySQL, AND DELIBERATELY SO.
+ *
+ * starts_at is stored as a true UTC instant (the pool runs timezone '+00:00').
+ * The capacity limit is per BUSINESS day, and a business day is an Eastern
+ * day — so grouping with DATE_FORMAT(starts_at) would bucket by UTC date and
+ * split every evening's bookings across two days. A 7pm Eastern session is
+ * already "tomorrow" in UTC.
+ *
+ * The obvious SQL fix, CONVERT_TZ, needs the named time-zone tables loaded in
+ * MySQL, which shared hosting frequently does not have — and when they are
+ * missing CONVERT_TZ returns NULL rather than erroring, so the counts would
+ * quietly become zero and every day would look empty. Bucketing in JS uses the
+ * same zone logic as the slot generator and has no such dependency. */
 async function bookedCounts() {
   const [rows] = await bvoPool.query(
-    `SELECT DATE_FORMAT(starts_at, '%Y-%m-%d') AS d, COUNT(*) AS n
+    `SELECT starts_at
        FROM appointments
       WHERE status IN ('booked','started')
-        AND starts_at >= CURDATE()
-        AND starts_at <  DATE_ADD(CURDATE(), INTERVAL ? DAY)
-      GROUP BY d`, [slots.HORIZON_DAYS + 1]);
+        AND starts_at >= UTC_TIMESTAMP() - INTERVAL 1 DAY
+        AND starts_at <  UTC_TIMESTAMP() + INTERVAL ? DAY`,
+    [slots.HORIZON_DAYS + 1]);
   const out = {};
-  for (const r of rows) out[r.d] = Number(r.n);
+  for (const r of rows) {
+    const key = slots._dayKey(new Date(r.starts_at));
+    out[key] = (out[key] || 0) + 1;
+  }
   return out;
 }
 
@@ -65,6 +81,11 @@ exports.bookingPage = async (req, res, next) => {
       metaDescription: 'A complimentary 45-minute design and Q&A session with a '
                      + 'bath specialist. Bring your measurements and photos.',
       days,
+      /* ⚠️ The view renders every time string through slots.timeLabel /
+         dayLabel / dateLabel, which pin the business zone. Without this the
+         page throws, which is the correct failure — far better than silently
+         falling back to the server's UTC clock again. */
+      slots,
       bathroomTypes: slots.BATHROOM_TYPES,
       approxSizes:   slots.APPROX_SIZES,
       timeframes:    slots.TIMEFRAMES,

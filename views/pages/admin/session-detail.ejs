@@ -20,7 +20,7 @@
 <div class="sd-grid">
   <div class="sd-card">
     <h2>The session</h2>
-    <p class="sd-when"><%= new Date(appt.starts_at).toLocaleString('en-US', { weekday:'long', month:'long', day:'numeric', hour:'numeric', minute:'2-digit' }) %></p>
+    <p class="sd-when"><%= new Date(appt.starts_at).toLocaleString('en-US', { weekday:'long', month:'long', day:'numeric', hour:'numeric', minute:'2-digit', timeZone:'America/New_York' }) %></p>
     <p class="adm-dim"><%= appt.duration_min %> minutes · <%= join.label %></p>
     <dl class="sd-dl">
       <dt>Phone</dt><dd><a href="tel:<%= appt.phone.replace(/[^0-9+]/g,'') %>"><%= appt.phone %></a></dd>

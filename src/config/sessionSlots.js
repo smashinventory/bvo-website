@@ -153,23 +153,99 @@ function validAnswer(field, value) {
   return Object.prototype.hasOwnProperty.call(map, v) ? v : null;
 }
 
+/* ── TIME ZONE ──────────────────────────────────────────────────────────────
+ *
+ * ⚠️ THE BUSINESS IS IN EASTERN TIME. THE SERVER IS NOT.
+ *
+ * This was shipped wrong and caught before anybody could book: the first
+ * version built slots with `new Date(y, m, d, 12)`, which means noon in
+ * whatever zone the PROCESS happens to run in. Hostinger runs this process on
+ * UTC. Measured 2026-12-25: UTC said 2026-12-26 02:04 while Eastern said
+ * 2026-12-25 21:04, and the booking page duly announced "Today, Dec 26" at
+ * nine in the evening on the 25th.
+ *
+ * The damage was not only the date label. Every published hour was five hours
+ * out: the owner's noon-to-five became 7am-to-noon Eastern, under a caption
+ * reading "All times Eastern." Worse, the confirmation email formats with an
+ * explicit America/New_York zone, so the PAGE and the EMAIL disagreed about
+ * the same booking by five hours.
+ *
+ * ⚠️ DO NOT "FIX" THIS BY SETTING process.env.TZ. It is one line and it would
+ * work here, but every report, cron window and rollup in this app has computed
+ * on a UTC clock for months — cart_recovery's sending window, the JMV and WC
+ * daily rollups, every CURDATE() comparison. Flipping the process clock
+ * silently redefines "day" for all of them. The zone belongs to this feature,
+ * so it is declared here and nowhere else.
+ *
+ * DST is handled by asking Intl what the offset actually is on the date in
+ * question, rather than assuming -5. On the second Sunday in March the answer
+ * changes and this code does not. */
+const BUSINESS_TZ = 'America/New_York';
+
+const _PARTS = new Intl.DateTimeFormat('en-US', {
+  timeZone: BUSINESS_TZ, hour12: false,
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+
+/** The business-zone wall clock for a given instant, as plain numbers. */
+function zoneParts(date) {
+  const p = {};
+  for (const { type, value } of _PARTS.formatToParts(date)) p[type] = value;
+  const hour = Number(p.hour) % 24;          // Intl can emit "24" at midnight
+  return {
+    year: Number(p.year), month: Number(p.month), day: Number(p.day),
+    hour, minute: Number(p.minute), second: Number(p.second),
+    // day-of-week OF THE BUSINESS DATE, not of the server's date
+    weekday: new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)))
+      .getUTCDay(),
+  };
+}
+
+/** The zone's UTC offset in ms at a given instant. Negative for Eastern. */
+function zoneOffsetMs(date) {
+  const p = zoneParts(date);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+       - Math.floor(date.getTime() / 1000) * 1000;
+}
+
+/** A business-zone wall clock time -> the real instant it denotes.
+ *  Applied twice because the first guess can land on the wrong side of a DST
+ *  transition, which changes the offset that should have been used. */
+function zonedToUtc(year, month, day, hour) {
+  const asIfUtc = Date.UTC(year, month - 1, day, hour, 0, 0);
+  let guess = new Date(asIfUtc - zoneOffsetMs(new Date(asIfUtc)));
+  const corrected = new Date(asIfUtc - zoneOffsetMs(guess));
+  return corrected;
+}
+
 /* ── Slot generation ────────────────────────────────────────────────────────
  * Every candidate slot in the horizon, before capacity or display is applied.
- * `now` is injected so this is testable against fixed dates. */
+ * `now` is injected so this is testable against fixed dates.
+ *
+ * Days are counted in the BUSINESS zone and hours are business wall-clock
+ * hours; what comes out is a real instant (a UTC Date). "Today" means today
+ * in Georgia, not today in UTC. */
 function candidateSlots(now) {
-  const out  = [];
-  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const out = [];
   const earliest = new Date(now.getTime() + MIN_NOTICE_HOURS * 3600 * 1000);
+  const today = zoneParts(now);
 
   for (let d = 0; d < HORIZON_DAYS; d++) {
-    const day = new Date(base.getTime());
-    day.setDate(day.getDate() + d);
-    const windows = WINDOWS_BY_DAY[day.getDay()];
+    /* Walk the business calendar by UTC-noon anchors: noon is far enough from
+       either DST boundary that adding whole days never skips or repeats one. */
+    const anchor = new Date(Date.UTC(today.year, today.month - 1, today.day + d, 12));
+    const cal = {
+      year: anchor.getUTCFullYear(), month: anchor.getUTCMonth() + 1,
+      day: anchor.getUTCDate(), weekday: anchor.getUTCDay(),
+    };
+
+    const windows = WINDOWS_BY_DAY[cal.weekday];
     if (!windows) continue;                  // closed that day
 
     for (const w of windows) {
       for (let h = w.startHour; h < w.endHour; h += SLOT_STEP_MINS / 60) {
-        const slot = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, 0, 0, 0);
+        const slot = zonedToUtc(cal.year, cal.month, cal.day, h);
         if (slot < earliest) continue;        // past, or inside the notice window
         out.push({ at: slot, dayOffset: d });
       }
@@ -258,10 +334,24 @@ function isBookableSlot(now, iso, bookedCounts = {}, capacityPerDay = 6) {
     .some(s => s.at.getTime() === want.getTime());
 }
 
+/** ⚠️ THE BUSINESS DAY, NOT THE SERVER DAY. Capacity is per Eastern day; on a
+ *  UTC server a 7pm Eastern session already belongs to tomorrow's date. */
 function _dayKey(d) {
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
+  const p = zoneParts(d);
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
+/** Render an instant in the business zone. Every customer-facing time string
+ *  goes through one of these — nothing calls toLocale* without a zone, which
+ *  is how "All times Eastern" became false the first time. */
+function dayLabel(d) {
+  return d.toLocaleDateString('en-US', { timeZone: BUSINESS_TZ, weekday: 'long' });
+}
+function dateLabel(d) {
+  return d.toLocaleDateString('en-US', { timeZone: BUSINESS_TZ, month: 'short', day: 'numeric' });
+}
+function timeLabel(d) {
+  return d.toLocaleTimeString('en-US', { timeZone: BUSINESS_TZ, hour: 'numeric', minute: '2-digit' });
 }
 
 module.exports = {
@@ -270,5 +360,6 @@ module.exports = {
   BATHROOM_TYPES, APPROX_SIZES, TIMEFRAMES, TIMEFRAME_RANK, STATUSES,
   displayCountForOffset, validAnswer, slotsPerDay, spreadPick,
   candidateSlots, openSlots, displayedSlots, isBookableSlot,
+  BUSINESS_TZ, zoneParts, zonedToUtc, dayLabel, dateLabel, timeLabel,
   _dayKey,
 };

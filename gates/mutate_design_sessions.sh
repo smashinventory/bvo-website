@@ -39,6 +39,7 @@ FILES=(
   "src/routes/designSession.js"
   "package.json"
   "session_reminders.sh"
+  "views/pages/design-session.ejs"
 )
 
 backup_all() { for f in "${FILES[@]}"; do cp "$f" "$TMP/$(echo "$f" | tr / _)"; done; }
@@ -142,7 +143,18 @@ mutate "cron line changed back to every minute" \
   "session_reminders.sh" \
   's!^#   5 \* \* \* \* !#   * * * * * !m'
 
-# 10. The exact defect that made /trade/apply reject every applicant.
+# 10. The defect that shipped: slots built in the PROCESS zone, which on this
+#     server is UTC, publishing 7am-noon Eastern as "noon to five".
+mutate "slot hours built in the process zone again" \
+  "src/config/sessionSlots.js" \
+  's!const slot = zonedToUtc\(cal\.year, cal\.month, cal\.day, h\);!const slot = new Date(cal.year, cal.month - 1, cal.day, h, 0, 0, 0);!'
+
+# 11. A customer-facing time printed without naming the zone.
+mutate "booking page prints a time with no zone" \
+  "views/pages/design-session.ejs" \
+  "s!slots\\.timeLabel\\(t\\.at\\)!t.at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })!"
+
+# 12. The exact defect that made /trade/apply reject every applicant.
 mutate "requireCsrf hoisted above multer" \
   "src/routes/designSession.js" \
   's{\(req, res, next\) => sessions\.uploadMiddleware}{requireCsrf, (req, res, next) => sessions.uploadMiddleware}'

@@ -17,6 +17,7 @@
 
 const fs    = require('fs');
 const path  = require('path');
+const os    = require('os');
 
 /* ⚠️ DO NOT HOIST THIS BACK TO A BARE require('sharp'). The first version of
  * this gate did, and it died with MODULE_NOT_FOUND on the owner's machine —
@@ -159,6 +160,105 @@ console.log('\n--- 2. photos are never written anywhere the web server serves --
      'public/images/uploads is served by express.static (server.js) and PHP exists on this host');
   const ignore = read('.gitignore');
   ok(/^private-uploads\/?$/m.test(ignore), 'private-uploads/ is gitignored');
+}
+
+console.log('\n--- 3a. slots are Eastern, whatever clock the server runs on ---');
+{
+  /* ⚠️ THIS SHIPPED WRONG. Slots were built with new Date(y,m,d,12), which is
+     noon in the PROCESS zone. Hostinger runs UTC, so the owner's noon-to-five
+     was published as 7am-to-noon Eastern under a caption saying "All times
+     Eastern", and the confirmation email — which always had an explicit zone —
+     disagreed with the page by five hours.
+
+     RULE 14: these assert ABSOLUTE INSTANTS, so they hold no matter what TZ
+     the gate itself is run under, and they fail if anyone reintroduces a
+     process-local Date. */
+  ok(slots.zonedToUtc(2027, 1, 11, 12).toISOString() === '2027-01-11T17:00:00.000Z',
+     'noon Eastern in January is 17:00Z (EST, -5)');
+  ok(slots.zonedToUtc(2027, 7, 12, 12).toISOString() === '2027-07-12T16:00:00.000Z',
+     'noon Eastern in July is 16:00Z (EDT, -4) — DST is read, not assumed');
+
+  /* The exact instant that exposed the bug: 02:04 UTC on the 26th is 21:04
+     Eastern on the 25th. A UTC-thinking build called that "today, Dec 26". */
+  const broke = new Date(Date.UTC(2026, 11, 26, 2, 4));
+  ok(slots._dayKey(broke) === '2026-12-25',
+     'late evening Eastern still belongs to the Eastern day, not the UTC one');
+
+  const shown = slots.displayedSlots(broke, {}, 6);
+  ok(shown.length > 0 && shown[0].at.toISOString() === '2026-12-26T17:00:00.000Z',
+     'the first offered slot is a real noon Eastern',
+     shown.length ? `got ${shown[0].at.toISOString()}` : 'no slots at all');
+  ok(shown.every(s => ['12:00 PM', '2:00 PM', '3:00 PM', '4:00 PM', '1:00 PM']
+      .includes(slots.timeLabel(s.at))),
+     'every offered slot lands inside published business hours when read as Eastern');
+
+  /* ── THE CHECKS ABOVE ARE BLIND ON AN EASTERN WORKSTATION ────────────
+     Caught 2026-12-26 by mutation 10, which rebuilt slots with a
+     process-local Date and the gate stayed GREEN.
+
+     Why: this developer machine runs America/New_York. In December,
+     new Date(2026, 11, 26, 12) and zonedToUtc(2026, 12, 26, 12) are the
+     SAME instant — 17:00Z. The broken code and the correct code agree, so
+     asserting an absolute instant proves nothing here. On the Hostinger
+     box, which runs UTC, the same defect publishes 7am-to-noon Eastern.
+     A gate that only fails on the server is not a gate.
+
+     The header above claimed these holds "no matter what TZ the gate is run
+     under". True of the direct zonedToUtc calls; NOT true of slot generation,
+     which is the thing that actually broke. Fixed by running the generator
+     in child processes pinned to other zones and demanding identical output. */
+  {
+    const { execFileSync } = require('child_process');
+    const probe = path.join(os.tmpdir(), `tzprobe_${process.pid}.js`);
+    fs.writeFileSync(probe, `
+      const slots = require(${JSON.stringify(path.join(ROOT, 'src/config/sessionSlots.js'))});
+      const broke = new Date(Date.UTC(2026, 11, 26, 2, 4));
+      process.stdout.write(JSON.stringify({
+        day: slots._dayKey(broke),
+        at:  slots.displayedSlots(broke, {}, 6).map(s => s.at.toISOString()),
+      }));
+    `);
+
+    const zones = ['UTC', 'Asia/Tokyo', 'America/Los_Angeles', 'America/New_York'];
+    const results = {};
+    let probeErr = null;
+    for (const tz of zones) {
+      try {
+        results[tz] = execFileSync(process.execPath, [probe], {
+          env: { ...process.env, TZ: tz }, encoding: 'utf8', timeout: 20000,
+        });
+      } catch (e) { probeErr = `${tz}: ${e.message}`; break; }
+    }
+    try { fs.unlinkSync(probe); } catch (_) {}
+
+    if (probeErr) {
+      ok(false, 'slot generation survives a zone sweep', probeErr);
+    } else {
+      const distinct = [...new Set(Object.values(results))];
+      ok(distinct.length === 1,
+         'slot generation is identical under UTC, Tokyo, Los Angeles and New York',
+         distinct.length === 1 ? '' :
+           zones.map(z => `${z} -> ${results[z]}`).join('  |  '));
+
+      let parsed = null;
+      try { parsed = JSON.parse(results['UTC']); } catch (_) {}
+      ok(parsed && parsed.at[0] === '2026-12-26T17:00:00.000Z' && parsed.day === '2026-12-25',
+         'under TZ=UTC the first slot is still noon Eastern and the day is still the 25th',
+         parsed ? `got day=${parsed.day} first=${parsed.at[0]}` : 'probe output unparseable');
+    }
+  }
+
+  /* Nothing customer-facing may format a time without naming the zone. */
+  for (const f of ['views/pages/design-session.ejs',
+                   'views/pages/design-session-thanks.ejs',
+                   'views/pages/admin/sessions.ejs',
+                   'views/pages/admin/session-detail.ejs']) {
+    const src = read(f);
+    const bare = (src.match(/toLocale\w*\([^)]*\)/g) || [])
+      .filter(c => !/timeZone/.test(c) && !/slots\./.test(c));
+    ok(bare.length === 0, `${f.split('/').pop()} names a time zone everywhere it prints a time`,
+       bare.join(' | '));
+  }
 }
 
 console.log('\n--- 3. the posted datetime is a request, never a fact ---');

@@ -35,7 +35,7 @@
     <tr class="<%= r.escalated_at && r.status === 'booked' ? 'adm-row--bad' : (isLate ? 'adm-row--warn' : '') %>">
       <td>
         <a href="/admin/sessions/<%= encodeURIComponent(r.booking_ref) %>">
-          <%= new Date(r.starts_at).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) %>
+          <%= new Date(r.starts_at).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZone:'America/New_York' }) %>
         </a>
         <% if (r.escalated_at && r.status === 'booked') { %><br><strong class="adm-bad">⚠ ESCALATED</strong><% } %>
       </td>

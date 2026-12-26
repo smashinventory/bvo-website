@@ -73,15 +73,15 @@
         <% days.forEach(function (d, di) { %>
           <div class="ds-day">
             <p class="ds-day-label">
-              <% if (d.offset === 0) { %>Today<% } else if (d.offset === 1) { %>Tomorrow<% } else { %><%= d.at.toLocaleDateString('en-US', { weekday: 'long' }) %><% } %>
-              <span class="ds-day-date"><%= d.at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) %></span>
+              <% if (d.offset === 0) { %>Today<% } else if (d.offset === 1) { %>Tomorrow<% } else { %><%= slots.dayLabel(d.at) %><% } %>
+              <span class="ds-day-date"><%= slots.dateLabel(d.at) %></span>
             </p>
             <div class="ds-times">
               <% d.times.forEach(function (t, ti) { %>
                 <label class="ds-time">
                   <input type="radio" name="slot" value="<%= t.iso %>" required
                          <%= (di === 0 && ti === 0) ? 'checked' : '' %>>
-                  <span><%= t.at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) %></span>
+                  <span><%= slots.timeLabel(t.at) %></span>
                 </label>
               <% }); %>
             </div>
