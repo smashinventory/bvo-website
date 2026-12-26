@@ -37,6 +37,7 @@ const fs   = require('fs');
 const XLSX = require('xlsx');
 
 const { importFromWorkbook } = require('./importJamesMartinFeed');
+const { normaliseFile }      = require('../utils/zip64');
 
 // ── Paths ─────────────────────────────────────────────────────────────
 const FEED_DIR    = '/home/u222311468/domains/bathroomvanitiesoutlet.com/public_html/JM_Feed';
@@ -77,13 +78,39 @@ const log = msg => console.log(`[${new Date().toISOString()}] ${msg}`);
   const filePath = path.join(FEED_DIR, target);
   log(`Importing: ${target} (${(fs.statSync(filePath).size / 1024 / 1024).toFixed(2)} MB)`);
 
+  /* 1b. ZIP64 guard — see src/utils/zip64.js for the full history.
+     James Martin's generator started emitting ZIP64 archives on 2026-12-03.
+     SheetJS 0.18.5 reads the 0xFFFFFFFF sentinel as a literal size and asks
+     for a 4,096 MB buffer, which the 3,072 MB account cap refuses: the kernel
+     SIGKILLs us (exit 137) with no error and no log line, so the import died
+     silently every night and 14 feeds piled up unprocessed in the inbox.
+     normaliseFile() is a no-op on a plain zip, so this stays correct if JM
+     reverts. It must run BEFORE XLSX.readFile or we never get control back. */
+  let parsePath = filePath;
+  try {
+    const z = normaliseFile(filePath, filePath.replace(/\.xlsx$/i, '.z64fix.xlsx'));
+    if (z.changed) {
+      parsePath = z.path;
+      log(`ZIP64 detected — normalised ${z.patched}/${z.entries} entries -> ${path.basename(parsePath)}`);
+    }
+  } catch (err) {
+    log(`ERROR: ZIP64 normalisation failed — ${err.message}`);
+    log('Refusing to hand a ZIP64 archive to SheetJS: it would be SIGKILLed with no error.');
+    process.exit(1);
+  }
+
   // 2. Parse workbook
   let wb;
   try {
-    wb = XLSX.readFile(filePath, { cellDates: false });
+    wb = XLSX.readFile(parsePath, { cellDates: false });
   } catch (err) {
     log(`ERROR: Could not parse workbook — ${err.message}`);
     process.exit(1);
+  } finally {
+    // Drop the normalised copy; the original is what gets archived.
+    if (parsePath !== filePath && fs.existsSync(parsePath)) {
+      try { fs.unlinkSync(parsePath); } catch (_) { /* best effort */ }
+    }
   }
 
   // 3. Import
