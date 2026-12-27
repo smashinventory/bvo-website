@@ -13,12 +13,15 @@ require('dotenv').config({
  * archives the file to /public_html/JM_Feed/archive/ with a
  * datestamp so nothing is overwritten or lost.
  *
- * Triggered by Hostinger cron at 11:59 PM EST (04:59 UTC) daily.
+ * Triggered by Hostinger cron TWICE daily, at 00:59 and 12:59 UTC.
  *
  * Hostinger hPanel cron command:
  *   /usr/bin/node /home/u222311468/domains/bathroomvanitiesoutlet.com/nodejs/src/jobs/syncJMFeed.js >> /home/u222311468/domains/bathroomvanitiesoutlet.com/nodejs/logs/jm-sync.log 2>&1
  *
- * Cron schedule (hPanel):  59 4 * * *   (04:59 UTC = 11:59 PM EST)
+ * Cron schedule (hPanel):  59 0,12 * * *   (00:59 and 12:59 UTC)
+ *   Corrected 2026-12-27. This comment previously said "59 4 * * *" — that
+ *   was never what hPanel ran, and the wrong time sent the ZIP64 outage
+ *   investigation looking at the wrong window of the log.
  *
  * DOMAIN MIGRATION DONE — 2026-09-30. Hostinger's activity log records
  * "Website slategrey-falcon-350174.hostingersite.com domain was changed to

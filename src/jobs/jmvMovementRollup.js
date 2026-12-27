@@ -28,6 +28,13 @@ const fs     = require('fs');
 const zlib   = require('zlib');
 const readline = require('readline');
 const XLSX   = require('xlsx');
+/* ZIP64 normaliser. From 2026-12-03 James Martin's generator emits ZIP64
+   .xlsx archives, which SheetJS 0.18.5 cannot read: it takes the 0xFFFFFFFF
+   sentinel as a literal size and asks for 4,096 MB against a 3,072 MB
+   CloudLinux cap, so the process is SIGKILLed (exit 137, no log line).
+   syncJMFeed.js archives the ORIGINAL file, so every archive from
+   2026-12-27 onward is ZIP64 and this job reads straight from that archive. */
+const { normaliseBuffer } = require('../utils/zip64');
 const { bvoPool } = require('../config/database');
 /* Estimated Combo Demand — shared with jmvReportsController so the nightly
    score and the admin leaderboard cannot drift apart. Definition §8. */
@@ -95,6 +102,26 @@ function parseDateFromXlsxFilename(filename) {
 }
 
 /**
+ * Open an archived JMV feed workbook, normalising ZIP64 first.
+ *
+ * normaliseBuffer() patches the buffer in place and never changes its byte
+ * length, so the workbook is parsed straight from memory. Nothing is written
+ * to FEED_ARCHIVE_DIR — that folder is the protected archive gvssync.sh
+ * sweeps — and no temp file is left behind across the 100+ dates a full
+ * rollup walks. Plain-zip archives (2026-12-02 and earlier) pass through
+ * untouched.
+ */
+function openFeedWorkbook(filepath) {
+  const buf = fs.readFileSync(filepath);
+  try {
+    normaliseBuffer(buf);
+  } catch (err) {
+    throw new Error(`ZIP64 normalisation failed for ${path.basename(filepath)} — ${err.message}`);
+  }
+  return XLSX.read(buf, { type: 'buffer', dense: false });
+}
+
+/**
  * Read a JMV XLSX feed file from the archive folder.
  * Returns [{sku, qty, map_price, msrp}] or null if file doesn't exist.
  */
@@ -102,7 +129,7 @@ function readXlsxFeedFile(dateStr) {
   const filepath = path.join(FEED_ARCHIVE_DIR, `JMV-product-feed_imported_${dateStr}.xlsx`);
   if (!fs.existsSync(filepath)) return null;
 
-  const wb   = XLSX.readFile(filepath, { dense: false });
+  const wb   = openFeedWorkbook(filepath);
   const ws   = wb.Sheets['Etail Products'];
   if (!ws) return null;
 
@@ -136,7 +163,7 @@ function readXlsxDimensions(dateStr) {
   const filepath = path.join(FEED_ARCHIVE_DIR, `JMV-product-feed_imported_${dateStr}.xlsx`);
   if (!fs.existsSync(filepath)) return [];
 
-  const wb  = XLSX.readFile(filepath, { dense: false });
+  const wb  = openFeedWorkbook(filepath);
   const ws  = wb.Sheets['Etail Products'];
   if (!ws) return [];
 
@@ -932,4 +959,7 @@ async function getValidDayCount() {
 module.exports = {
   runRollup, getSnapshotStatus, getValidDayCount,
   upsertDimensions, updateDemandScores,
+  /* exported for gate_jm_zip64.js — it must execute the real archive reader
+     against a real ZIP64 fixture, not grep for the normaliser call */
+  readXlsxFeedFile, openFeedWorkbook,
 };

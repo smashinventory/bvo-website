@@ -15,13 +15,19 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UTIL="$ROOT/src/utils/zip64.js"
 SYNC="$ROOT/src/jobs/syncJMFeed.js"
+ROLL="$ROOT/src/jobs/jmvMovementRollup.js"
 GATE="$ROOT/gates/gate_jm_zip64.js"
 
 BK=$(mktemp -d)
 cp "$UTIL" "$BK/zip64.js"
 cp "$SYNC" "$BK/syncJMFeed.js"
+cp "$ROLL" "$BK/jmvMovementRollup.js"
 
-restore() { cp "$BK/zip64.js" "$UTIL"; cp "$BK/syncJMFeed.js" "$SYNC"; }
+restore() {
+  cp "$BK/zip64.js" "$UTIL"
+  cp "$BK/syncJMFeed.js" "$SYNC"
+  cp "$BK/jmvMovementRollup.js" "$ROLL"
+}
 trap 'restore; rm -rf "$BK"' EXIT
 
 caught=0
@@ -92,6 +98,31 @@ expect_red "normaliseFile() called after XLSX.readFile()"
 restore
 perl -0pi -e "s/^const \{ normaliseFile \}.*\$//m" "$SYNC"
 expect_red "zip64 require removed from syncJMFeed.js"
+
+# --- the rollup side -------------------------------------------------------
+# syncJMFeed archives the ORIGINAL file, so every archive from 2026-12-27 is
+# ZIP64 and the rollup reads straight from it. Fixing only the importer leaves
+# the rollup dying the same silent death the next morning.
+
+# 10. The rollup reverts to a raw XLSX.readFile on the archive path.
+restore
+perl -0pi -e 's/const wb   = openFeedWorkbook\(filepath\);/const wb   = XLSX.readFile(filepath, { dense: false });/' "$ROLL"
+expect_red "readXlsxFeedFile() reverted to an unguarded XLSX.readFile()"
+
+# 11. The dimensions reader is left unguarded.
+restore
+perl -0pi -e 's/const wb  = openFeedWorkbook\(filepath\);/const wb  = XLSX.readFile(filepath, { dense: false });/' "$ROLL"
+expect_red "readXlsxDimensions() reverted to an unguarded XLSX.readFile()"
+
+# 12. openFeedWorkbook stops normalising.
+restore
+perl -0pi -e 's/    normaliseBuffer\(buf\);/    ;/' "$ROLL"
+expect_red "openFeedWorkbook() no longer calls normaliseBuffer()"
+
+# 13. The require is dropped from the rollup.
+restore
+perl -0pi -e "s/^const \{ normaliseBuffer \} = require\('\.\.\/utils\/zip64'\);\$//m" "$ROLL"
+expect_red "zip64 require removed from jmvMovementRollup.js"
 
 echo ""
 if [ "$caught" -eq "$total" ]; then
