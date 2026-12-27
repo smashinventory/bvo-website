@@ -28,8 +28,18 @@
 
 /** Flip to true only once Calendar credentials are live on the server.
  *  Until then the booking form must not offer video, because choosing it
- *  would produce a session with no way to join. */
-const VIDEO_ENABLED = false;
+ *  would produce a session with no way to join.
+ *
+ *  Flipped 2026-12-27: GOOGLE_OAUTH_CLIENT_ID / _CLIENT_SECRET /
+ *  _REFRESH_TOKEN are set in the Hostinger environment. The flag alone does
+ *  not guarantee a link — provision() still degrades to phone if Google
+ *  refuses — but it is now safe to OFFER video, which is what this controls. */
+const VIDEO_ENABLED = true;
+
+/* Required lazily inside provision() would be tidier still, but this module is
+   loaded by the booking page render too, and googleCalendar.js touches no DB
+   and opens no socket at require time. */
+const googleCalendar = require('../services/googleCalendar');
 
 const PROVIDERS = Object.freeze({
   phone:       'Phone call',
@@ -65,28 +75,27 @@ async function provision(mode, appt) {
 
   if (provider === 'google_meet') {
     try {
-      /* ── TASK #466 GOES HERE, AND ONLY HERE ─────────────────────────────
-       * Create the Calendar event with conferenceDataVersion=1, which
-       * returns the Meet link, and keep the event id so a reschedule can
-       * patch the real event rather than orphan it.
+      /* ── TASK #466 — LANDED 2026-12-27 ──────────────────────────────────
+       * All the Google mechanics live in src/services/googleCalendar.js.
+       * This stays a two-line call so the seam does not leak.
        *
-       *   const ev = await googleCalendar.events.insert({
-       *     calendarId: process.env.SESSIONS_CALENDAR_ID,
-       *     conferenceDataVersion: 1,
-       *     requestBody: {
-       *       summary: `BVO design session — ${appt.name}`,
-       *       start: { dateTime: appt.startsAt.toISOString() },
-       *       end:   { dateTime: new Date(+appt.startsAt + appt.durationMin*60000).toISOString() },
-       *       attendees: [{ email: appt.email }],
-       *       conferenceData: { createRequest: { requestId: appt.ref } },
-       *     },
-       *   });
-       *   return { provider, url: ev.data.hangoutLink, calendarEventId: ev.data.id };
-       *
-       * Creating the event also produces the invite, which is why this
-       * SUPERSEDES the hand-rolled .ics rather than sitting alongside it. */
-      throw new Error('google_meet not provisioned — see task #466');
-    } catch (_e) {
+       * ONE DEPARTURE FROM THE ORIGINAL SKETCH. The sketch added the
+       * customer as an attendee and noted that the Calendar invite would
+       * then SUPERSEDE the hand-rolled .ics. We did not do that. An
+       * attendee makes Google send its own invite, which would land next to
+       * the branded confirmation email AND the .ics — three messages for one
+       * appointment, two of them unstyled and not in BVO's voice. So the
+       * event is created with no attendees: it mints the Meet link and puts
+       * the session on the team calendar, and our own email carries the
+       * link. The .ics stays exactly as it was. */
+      const ev = await googleCalendar.createMeetEvent(appt);
+      return { provider, url: ev.url, calendarEventId: ev.eventId };
+    } catch (e) {
+      /* Degrade, never throw — the session is the product, the link is a
+         convenience. But say so in the log: a silent fallback is how the JM
+         feed outage hid for 23 days. googleCalendar.healthCheck() is the
+         loud version of this. */
+      console.error('[sessions] Meet provisioning failed, falling back to phone:', e.message);
       return { provider: 'phone', url: null, calendarEventId: null };
     }
   }

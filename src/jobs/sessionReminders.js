@@ -177,18 +177,42 @@ async function retryConfirmations() {
   return sent;
 }
 
+/* Is the Google grant still alive? (task #466)
+ *
+ * WHY THIS LIVES IN THE CRON. sessionMeeting.provision() degrades to phone
+ * rather than throwing, which is right for a booking but means a dead refresh
+ * token produces silently phone-only sessions with nothing that looks like an
+ * error. That is the exact shape of the JM ZIP64 outage, which ran for 23 days
+ * because every failure exited 0. This is the loud version: one token refresh
+ * per cron run, and a hard ERROR line when the grant dies.
+ *
+ * Costs one HTTP round trip. Skipped entirely when Meet is not configured, so
+ * it is silent on a server that never had credentials. */
+async function checkMeetCredentials() {
+  const gcal = require('../services/googleCalendar');
+  if (!gcal.isConfigured()) return 'not-configured';
+  const h = await gcal.healthCheck();
+  if (!h.ok) {
+    console.error('[sessions] ERROR Google Meet credentials are DEAD — '
+      + 'every new booking is silently falling back to phone. ' + h.reason);
+  }
+  return h.ok ? 'ok' : 'DEAD';
+}
+
 async function run() {
-  const out = { confirms: 0, r24: 0, r1: 0, escalations: 0 };
+  const out = { confirms: 0, r24: 0, r1: 0, escalations: 0, meet: 'unknown' };
   /* Independently guarded: one failing step must not stop the escalation,
      which is the step that matters most. */
   try { out.confirms    = await retryConfirmations(); } catch (e) { console.error('[sessions] confirms', e.message); }
   try { out.r24         = await remind24h();          } catch (e) { console.error('[sessions] 24h', e.message); }
   try { out.r1          = await remind1h();           } catch (e) { console.error('[sessions] 1h', e.message); }
   try { out.escalations = await escalate();           } catch (e) { console.error('[sessions] escalate', e.message); }
+  try { out.meet        = await checkMeetCredentials(); } catch (e) { console.error('[sessions] meet-health', e.message); }
   return out;
 }
 
-module.exports = { run, remind24h, remind1h, escalate, retryConfirmations, ESCALATE_AFTER_MIN };
+module.exports = { run, remind24h, remind1h, escalate, retryConfirmations,
+                   checkMeetCredentials, ESCALATE_AFTER_MIN };
 
 if (require.main === module) {
   run()
