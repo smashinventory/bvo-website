@@ -13,15 +13,26 @@ require('dotenv').config({
  * archives the file to /public_html/JM_Feed/archive/ with a
  * datestamp so nothing is overwritten or lost.
  *
- * Triggered by Hostinger cron TWICE daily, at 00:59 and 12:59 UTC.
+ * Triggered by Hostinger cron TWICE daily. OBSERVED run times, read off
+ * jmv_sync/logs/sync_YYYY-MM-DD.log, are 04:59 and 17:00 server time
+ * (consistent across 2026-12-26 and 2026-12-27, both runs starting :01).
  *
  * Hostinger hPanel cron command:
  *   /usr/bin/node /home/u222311468/domains/bathroomvanitiesoutlet.com/nodejs/src/jobs/syncJMFeed.js >> /home/u222311468/domains/bathroomvanitiesoutlet.com/nodejs/logs/jm-sync.log 2>&1
  *
- * Cron schedule (hPanel):  59 0,12 * * *   (00:59 and 12:59 UTC)
- *   Corrected 2026-12-27. This comment previously said "59 4 * * *" — that
- *   was never what hPanel ran, and the wrong time sent the ZIP64 outage
- *   investigation looking at the wrong window of the log.
+ * Cron schedule (hPanel):  NOT VERIFIED — read it in hPanel before relying
+ *   on it. Two separate entries are implied by the observed times, since no
+ *   single expression yields both 04:59 and 17:00.
+ *
+ *   History of this comment, because it has now been wrong twice and each
+ *   time it cost investigation hours:
+ *     - Originally said "59 4 * * *" — matches the observed 04:59 run, but
+ *       accounts for only one of the two daily runs.
+ *     - Changed 2026-12-27 (47d488c) to "59 0,12 * * *" on an assumption.
+ *       That was wrong: the logs show 04:59 and 17:00, not 00:59 and 12:59.
+ *     - 2026-12-27, this edit: replaced the guess with the observed times
+ *       and an explicit "not verified" on the expression itself.
+ *   Do not write a cron expression here that has not been read from hPanel.
  *
  * DOMAIN MIGRATION DONE — 2026-09-30. Hostinger's activity log records
  * "Website slategrey-falcon-350174.hostingersite.com domain was changed to
