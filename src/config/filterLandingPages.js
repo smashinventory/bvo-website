@@ -143,7 +143,7 @@ const STYLE = {
     h1:    'Coastal Bathroom Vanities',
     title: 'Coastal Bathroom Vanities | Light & Airy Designs | BVO',
     meta:  'Coastal bathroom vanities in pale painted finishes, weathered woods and soft blues and greens. Single and double widths.',
-    intro: 'Coastal vanities work in pale, light-reflecting finishes — chalky whites, weathered greys, soft blues and sea greens — usually over shaker or beadboard doors. The palette does real work in a bathroom with one small window, where darker cabinetry can make the room feel closed in.',
+    intro: 'Coastal vanities work in pale, light-reflecting finishes — chalky whites, weathered grays, soft blues and sea greens — usually over shaker or beadboard doors. The palette does real work in a bathroom with one small window, where darker cabinetry can make the room feel closed in.',
   },
   'Scandinavian': {
     crumb: 'Scandinavian',
@@ -172,9 +172,9 @@ const COLOR = {
   'gray': {
     crumb: 'Gray',
     h1:    'Gray Bathroom Vanities',
-    title: 'Gray Bathroom Vanities | Warm & Cool Greys | BVO',
-    meta:  'Gray bathroom vanities from pale dove to deep charcoal, in shaker and flat-panel doors. Single and double widths, in both warm and cool-toned greys.',
-    intro: 'Grey gives you the neutrality of white with far more forgiveness about water spots and daily marks. The thing to check before ordering is whether the grey is warm or cool — a cool grey against warm cream tile reads as a mismatch rather than a neutral, and the difference is hard to judge from a small on-screen swatch.',
+    title: 'Gray Bathroom Vanities | Warm & Cool Grays | BVO',
+    meta:  'Gray bathroom vanities from pale dove to deep charcoal, in shaker and flat-panel doors. Single and double widths, in both warm and cool-toned grays.',
+    intro: 'Gray gives you the neutrality of white with far more forgiveness about water spots and daily marks. The thing to check before ordering is whether the gray is warm or cool — a cool gray against warm cream tile reads as a mismatch rather than a neutral, and the difference is hard to judge from a small on-screen swatch.',
   },
   'black': {
     crumb: 'Black',
@@ -188,14 +188,14 @@ const COLOR = {
     h1:    'Blue Bathroom Vanities',
     title: 'Blue Bathroom Vanities | Navy to Soft Blue | BVO',
     meta:  'Blue bathroom vanities from deep navy to pale sky, in shaker and traditional door styles. Single and double widths, with stone and cultured marble tops.',
-    intro: 'Blue is the colour people choose when white feels too plain and black too severe. Deep navy behaves like a neutral and pairs with brass or chrome equally well; paler blues lift a north-facing room that never gets direct sun. Both hide the marks that show on white around the handles.',
+    intro: 'Blue is the color people choose when white feels too plain and black too severe. Deep navy behaves like a neutral and pairs with brass or chrome equally well; paler blues lift a north-facing room that never gets direct sun. Both hide the marks that show on white around the handles.',
   },
   'green': {
     crumb: 'Green',
     h1:    'Green Bathroom Vanities',
     title: 'Green Bathroom Vanities | Sage to Forest | BVO',
     meta:  'Green bathroom vanities from soft sage to deep forest, in shaker and flat-panel doors. Single and double widths, with brass or chrome-friendly finishes.',
-    intro: 'Green has become the alternative to navy for people who want colour without the expected choice. Sage and eucalyptus tones read almost as neutrals and sit well against both warm wood and cool stone; deeper forest greens behave like black, anchoring the room and needing good light to avoid feeling heavy.',
+    intro: 'Green has become the alternative to navy for people who want color without the expected choice. Sage and eucalyptus tones read almost as neutrals and sit well against both warm wood and cool stone; deeper forest greens behave like black, anchoring the room and needing good light to avoid feeling heavy.',
   },
   'cream': {
     crumb: 'Cream',

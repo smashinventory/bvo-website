@@ -15,7 +15,7 @@
  * there is no literal `req.query.style` in this file, so a grep finds
  * nothing. The GENERIC attribute loop below reads req.query[def.attr_key]
  * for every attribute definition, and `style` is not in its exclusion list
- * (only brand, size_in and colour swatches are) — so ?style= is parsed and
+ * (only brand, size_in and color swatches are) — so ?style= is parsed and
  * applied without ever being named.
  *
  * Verified live, not inferred: ?style=ZZZNotARealStyle returns 0 products
@@ -956,7 +956,7 @@ exports.show = async (req, res, next) => {
          Same helper as the product path, so the two cannot drift.
 
          THE CANDIDATE IS THE TYPE, AND ONLY THE TYPE. mgFilterCount above
-         counts sizes, brands, colour and price but NOT mgActiveTypes, so
+         counts sizes, brands, color and price but NOT mgActiveTypes, so
          "exactly one filter group" here means: no other group active, and
          exactly one type. Reusing mgFilterCount rather than recomputing
          keeps this honest if that list ever changes.
@@ -1585,7 +1585,7 @@ exports.show = async (req, res, next) => {
          a promotion that silently never fires:
            style   -> attrFilters.style      (via the generic attribute loop)
            size_in -> attrFilters.size_in    (parsed separately, see above)
-           colour  -> colorFamilyParam       (its own param, NOT attrFilters) */
+           color  -> colorFamilyParam       (its own param, NOT attrFilters) */
       const candidates = [];
       if ((attrFilters.style   || []).length === 1) candidates.push(['style',   attrFilters.style[0]]);
       if ((attrFilters.size_in || []).length === 1) candidates.push(['size_in', attrFilters.size_in[0]]);

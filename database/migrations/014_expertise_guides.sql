@@ -39,38 +39,65 @@ VALUES
 -- No direct search volume. This is the credibility asset every
 -- other page cites, which is why it is written first.
 ('bathroom-vanity-measuring-mistakes',
- 'The 7 Measuring Mistakes We See Most',
- '<p>A vanity that does not fit is not a small problem. It is a 300-pound crate on your driveway, a plumber you have to reschedule, and a bathroom you cannot use. Almost every one of these is caught in two minutes with a tape measure, before anything is ordered. Here are the seven that come up again and again.</p>
+ 'The 10 Measuring Mistakes We See Most',
+ '<p>A vanity that does not fit is not a small problem. It is a 300-pound crate on your driveway, a plumber you have to reschedule, and a bathroom you cannot use. Almost every one of these is caught in two minutes with a tape measure, before anything is ordered. Here are the ten that come up again and again.</p>
 
 <h2>1. Measuring the wall instead of the clear opening</h2>
-<p>The wall might be 61 inches, but if the door casing eats two inches at one end, a 60-inch vanity will not go in. Measure the actual clear run between the obstructions — casing, baseboard returns, a radiator, the shower kerb — not the wall itself. Measure at floor level and again at counter height, because they are not always the same number in an older house.</p>
+<p>The wall might be 61 inches, but if the door casing eats two inches at one end, a 60-inch vanity will not go in. Measure the actual clear run between the obstructions — casing, baseboard returns, a radiator, the shower curb — not the wall itself. Measure at floor level and again at counter height, because they are not always the same number in an older house.</p>
+
+<p><strong>If the vanity goes between two walls, take four measurements, not one.</strong> Measure corner to corner at the back, then corner to corner at the front, and do both at floor level and again at counter height. Walls are rarely as parallel or as plumb as they look. It is common to find half an inch of difference between the front and the back of the same alcove, and a cabinet sized to the widest reading will not go in. <strong>Order to the smallest number you measured</strong>, and leave yourself a little room on purpose — a cabinet that slides in with a small gap can be scribed and caulked, and one that is a quarter-inch too wide cannot be fixed at all.</p>
 
 <h2>2. Forgetting the door swing</h2>
 <p>This is the one people kick themselves over. The vanity fits the wall perfectly and then the bathroom door only opens halfway. Open your door fully and mark where the leading edge lands on the floor. Anything you put inside that arc has to be low enough to clear it, or the door has to be rehung the other way. Check the vanity drawers too — a drawer at full extension needs room to pull out while somebody is standing in front of it.</p>
 
 <h2>3. Ignoring clearance to the toilet</h2>
-<p>A vanity that crowds the toilet makes a bathroom feel wrong even when every piece technically fits. There are minimum clearances in the building code for exactly this reason, and they vary by jurisdiction and by code edition, so check what applies where you are before you commit — your plumber or inspector will know the local number. The practical test is simpler: can someone sit down comfortably without their knee against the cabinet?</p>
+<p>A vanity that crowds the toilet makes a bathroom feel wrong even when every piece technically fits. <strong>The general rule is 15 inches from the centerline of the toilet to the side of the cabinet</strong> — measure from the middle of the bowl, not from its edge, because that is how the requirement is written. Where two fixtures sit side by side you need that 15 inches on each side of the toilet.</p>
+
+<p>Treat 15 inches as the floor, not the target. Local codes and code editions differ, so confirm the number that applies where you are before you commit — your plumber or inspector will know it. And the practical test still matters more than the tape: can someone sit down comfortably without their knee against the cabinet? If the answer is no, the vanity is too big for the room even when the measurement passes.</p>
 
 <h2>4. Not checking the plumbing offset</h2>
-<p>Plumbing gets roughed into the wall weeks before anyone chooses a vanity. If the supply lines and drain are not centred where the new cabinet expects them, you are either moving plumbing or cutting the back panel on site. Measure from the finished left-hand wall to the centre of the drain, and note how high the supply stubs sit off the floor. A vanity with a full back panel and a shallow cabinet is the hardest case; one with an open back or a removable panel is the most forgiving.</p>
+<p>Plumbing gets roughed into the wall weeks before anyone chooses a vanity. If the supply lines and drain are not centerd where the new cabinet expects them, you are either moving plumbing or cutting the back panel on site. Measure from the finished left-hand wall to the center of the drain, and note how high the supply stubs sit off the floor. A vanity with a full back panel and a shallow cabinet is the hardest case; one with an open back or a removable panel is the most forgiving.</p>
 
 <div class="inspo-cta"><p>Not sure your plumbing will clear? Send us a photo of the rough-in and the two measurements above, and we will tell you which cabinets work before you order anything.</p><a href="/pages/contact-us">Ask us about your bathroom</a></div>
 
 <h2>5. Measuring the width but not the depth</h2>
 <p>Depth is what decides whether a bathroom feels usable. A standard vanity is deeper than most people expect, and in a narrow bathroom that depth is the difference between a comfortable room and one where you turn sideways to pass. If the clear floor space in front of your vanity is tight, you want a shallow or narrow-depth cabinet, not a narrower one. See our <a href="/inspiration/bathroom-vanity-depth-guide">guide to vanity depth</a> for how to work out what your room can take.</p>
 
-<h2>6. Assuming the top comes drilled for your faucet</h2>
+<h2>6. Forgetting that vanities come in different heights</h2>
+<p>Height is the dimension nobody checks, and it is the one that quietly breaks everything mounted above the vanity. Older cabinets were commonly around 30 to 32 inches tall including the top. Most new vanities are built at what is variously called comfort or counter height, roughly 34 to 36 inches. That is a difference of several inches at the countertop, and everything above has to move with it.</p>
+
+<p><strong>If you are reusing a mirror, this is the measurement that matters.</strong> Measure from the finished floor to the bottom edge of the existing mirror or medicine cabinet before you choose a vanity. A recessed medicine cabinet cannot move without opening the wall, and a hard-mounted mirror usually leaves a shadow or an unpainted patch if it does. Then check that the new countertop still leaves a sensible gap underneath — a hand span or so is comfortable, and much less than that looks like a mistake. A taller cabinet can close that gap to nothing.</p>
+
+<p><strong>Three things stack on top of the cabinet height</strong> and people count only the first: the thickness of the countertop, the faucet, and — if you are using one — a vessel basin, which sits entirely above the counter and can add another four to six inches. A vessel sink on a comfort-height cabinet puts the rim near the height of a kitchen counter, which is taller than most people expect to reach to wash their face.</p>
+
+<p><strong>Light fixtures move too.</strong> Wall sconces are usually set a little above eye level, flanking the mirror, and a light bar above the mirror sits higher again. If the vanity, the counter and the mirror all rise by three inches, fixtures positioned for the old layout will sit too low and look it. Work out the new mirror position first and set the lights from that, not the other way round — and if the boxes are already in the wall, that is a constraint on the vanity height rather than something to solve afterwards.</p>
+
+<p><strong>A floating vanity turns height into a decision you cannot postpone.</strong> There is no base holding it up, so it hangs on blocking fixed between the studs — and the blocking has to go in at the height you have chosen, before the wall is closed and boarded. Choose the mounting height, confirm the cabinet''s load requirement, and get the blocking in at rough-in. Doing it afterwards means opening the wall again.</p>
+
+<p>If children use the bathroom, there is a trade here worth naming: comfort height is easier on adult backs and harder for a small child at the basin.</p>
+
+<h2>7. Assuming the top comes drilled for your faucet</h2>
 <p>Countertops are drilled for a specific faucet configuration — single hole, 4-inch centerset, or 8-inch widespread — and they are drilled before they ship. If you have already bought a faucet, the drilling has to match it. If you have not, choose the faucet before the top is finalised. Our <a href="/inspiration/vanity-faucet-drilling-guide">faucet drilling guide</a> explains the three configurations and how to tell which one you need.</p>
 
-<h2>7. Forgetting the delivery path</h2>
+<h2>8. Assuming the floor is level — and that it will stay the same height</h2>
+<p>Bathroom floors are very often out of level, and a long vanity is an unforgiving straightedge laid across the problem. Put a level on the floor across the full run where the cabinet will sit, and again front to back. A quarter-inch of fall over 60 inches is common and it is enough to leave a visible wedge of daylight under one end, throw the countertop out of level, and make the drawer fronts sit crooked relative to the wall. The fix is shimming the cabinet level and scribing or caulking the gap — straightforward if you expect it, irritating if you discover it with the plumber standing there.</p>
+
+<p><strong>The second half of this is the floor height changing.</strong> If new tile is going down after the vanity is set, the finished floor rises by the tile plus the thickness of the mortar bed, and a freestanding cabinet will end up sitting on top of the old surface with tile butted around it — which looks like an afterthought and traps water at the toe kick. If the old tile is coming up and not being replaced like for like, the floor drops instead. Decide the order of operations before you order: tile first then vanity is usually the cleaner result, and either way the final floor height is what your height measurements in the section above have to be taken from.</p>
+
+<h2>9. Forgetting the baseboard</h2>
+<p>Most freestanding vanities have a flat back. Most bathrooms have a baseboard. The two cannot occupy the same space, so a cabinet pushed against the wall will stand off it by the thickness of the baseboard — often half an inch or more — and that gap shows at the sides, opens a line behind the countertop, and pushes the whole cabinet forward into the floor space you measured so carefully.</p>
+
+<p>There are three normal answers and it is worth choosing deliberately: cut the baseboard out of the run where the vanity sits, notch the back panel of the cabinet to clear it, or accept the standoff and close the gap with a backsplash and caulk. Which one is right depends on the cabinet — a unit with a finished, full back panel is harder to notch than one built with an open back — so check how yours is made before the install day. The same applies to anything else living on that wall: a stub of old pipe, a heating duct, an electrical box.</p>
+
+<h2>10. Forgetting the delivery path</h2>
 <p>The vanity has to get from the truck to the bathroom. Measure the narrowest point on that route — the front door, a turn at the top of the stairs, the bathroom doorway itself — and compare it to the crate, not the cabinet. A 72-inch double vanity is a genuinely large object and a tight stairwell turn is the kind of thing nobody thinks about until it is standing in the hallway.</p>
 
 <h2>The two-minute version</h2>
-<p>Clear opening width at floor and counter height. Depth available. Door swing arc. Toilet clearance. Drain centre and supply height. Faucet drilling. Narrowest point on the delivery path. Write those seven numbers down before you shop and the rest of the process gets much simpler.</p>
+<p>Clear opening width — all four corners if it sits between two walls. Depth available. Door swing arc. 15 inches from the toilet centerline. Drain center and supply height. Finished height of the cabinet, and the floor-to-mirror measurement if you are reusing one. Faucet drilling. Whether the floor is level and whether its height is changing. The baseboard. Narrowest point on the delivery path. Write those down before you shop and the rest of the process gets much simpler.</p>
 
 <p>If any of them is awkward, tell us — that conversation costs nothing and it is a great deal cheaper than a return. Browse <a href="/collections/bathroom-vanities">all bathroom vanities</a> when you are ready.</p>',
- 'The 7 Bathroom Vanity Measuring Mistakes We See Most | BVO',
- 'Door swing, plumbing offset, toilet clearance and the delivery path — the seven measuring mistakes that cause most bathroom vanity returns, and how to avoid each one.',
+ 'The 10 Bathroom Vanity Measuring Mistakes We See Most | BVO',
+ 'Door swing, vanity height, toilet clearance and the delivery path — the ten measuring mistakes that cause most bathroom vanity returns, and how to avoid each one.',
  1, 1100, 'inspiration'),
 
 -- ── 2. Real wood ─────────────────────────────────────────────
@@ -145,7 +172,7 @@ VALUES
 <h2>Before you order</h2>
 <p>Clear floor space in front. Counter depth including overhang. Handle projection. Drain distance off the wall and supply height. With those four numbers the decision is straightforward, and we are glad to work through them with you.</p>
 
-<p>Read <a href="/inspiration/bathroom-vanity-measuring-mistakes">the seven measuring mistakes we see most</a>, or browse <a href="/collections/bathroom-vanities">all bathroom vanities</a>.</p>',
+<p>Read <a href="/inspiration/bathroom-vanity-measuring-mistakes">the ten measuring mistakes we see most</a>, or browse <a href="/collections/bathroom-vanities">all bathroom vanities</a>.</p>',
  'How Deep Is a Bathroom Vanity? Depth & Fit Guide | BVO',
  'Cabinet depth versus counter depth, the clear floor space that really governs the room, when a shallow vanity is the answer, and the plumbing problem that comes with it.',
  1, 1300, 'inspiration'),
@@ -199,12 +226,12 @@ VALUES
 <h2>The three configurations</h2>
 <p><strong>Single hole.</strong> One hole. The faucet body and the handle or handles are a single unit that mounts through it. Clean, modern, and the easiest to keep clean because there is one less join on the counter.</p>
 
-<p><strong>4-inch centerset.</strong> Three holes, with the outer two spaced four inches apart measured centre to centre. The faucet is usually a single piece spanning all three — spout and both handles on one base plate. The most common configuration in standard bathrooms.</p>
+<p><strong>4-inch centerset.</strong> Three holes, with the outer two spaced four inches apart measured center to center. The faucet is usually a single piece spanning all three — spout and both handles on one base plate. The most common configuration in standard bathrooms.</p>
 
 <p><strong>8-inch widespread.</strong> Three holes, with the outer two spread eight inches apart, sometimes adjustable within a range. The spout and the two handles are separate pieces mounted individually, which looks more considered and is the usual choice on wider or more formal vanities.</p>
 
 <h2>How to tell what you have</h2>
-<p>If you are replacing a faucet on an existing top, measure centre to centre between the outer two holes. Four inches is a centerset, eight is a widespread, one hole is one hole. Do not measure between the edges of the holes — measure the centres.</p>
+<p>If you are replacing a faucet on an existing top, measure center to center between the outer two holes. Four inches is a centerset, eight is a widespread, one hole is one hole. Do not measure between the edges of the holes — measure the centers.</p>
 
 <p>If you are buying a new vanity with a top, the drilling is listed in the specification. Check it against the faucet you intend to use before either is ordered.</p>
 

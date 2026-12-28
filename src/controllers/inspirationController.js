@@ -16,6 +16,7 @@ const { bvoPool } = require('../config/database');
 const { STYLE }   = require('../config/filterLandingPages');
 const authors    = require('./authorsController');
 const sd         = require('../utils/structuredData');
+const { finishDemand } = require('../utils/jmvDemand');
 
 /* ── Category groupings for hub page display ──────────────────── */
 const CATEGORIES = [
@@ -32,6 +33,7 @@ const CATEGORIES = [
        $3-5K vanity. The style guides below are browsing; these are deciding. */
     label: 'Before You Buy',
     slugs: [
+      'whats-selling-right-now',
       'bathroom-vanity-measuring-mistakes',
       'bathroom-vanity-depth-guide',
       'real-wood-bathroom-vanity-guide',
@@ -145,7 +147,7 @@ exports.hub = async (req, res) => {
     const bySlug = {};
     for (const p of pages) bySlug[p.slug] = p;
 
-    // Build categorised groups, filtering to only pages that actually exist in DB
+    // Build categorized groups, filtering to only pages that actually exist in DB
     const groups = CATEGORIES.map(cat => ({
       label: cat.label,
       pages: cat.slugs.map(s => bySlug[s]).filter(Boolean),
@@ -234,7 +236,7 @@ const _SHOP_LABELS = {
    Which products belong on which guide. Three of the four dimensions in
    these slugs map onto data we actually hold:
 
-     colour   products.color_family              white / gray / navy / black / wood
+     color   products.color_family              white / gray / navy / black / wood
      width    products.width_in                  "60-inch", "small"
      sinks    product_attribute_values.sink_count  "double-sink"
 
@@ -375,6 +377,34 @@ exports.guide = async (req, res) => {
     const wordCount = (page.content || '').replace(/<[^>]+>/g, ' ').trim().split(/\s+/).filter(Boolean).length;
     page.readTime   = Math.max(1, Math.round(wordCount / 200));
 
+    /* ── LIVE DATA PANEL ──────────────────────────────────────────
+       Added 2026-12-28. A guide can opt into a live panel by carrying
+       a marker in its body:
+
+           <div data-bvo-panel="finish-demand"></div>
+
+       Driven by a MARKER rather than a slug on purpose. A slug check
+       means every future panel needs another branch here and a second
+       place to keep in sync; a marker means the page itself decides,
+       and an editor can move the panel up or down the article without
+       touching code.
+
+       ⚠️ QUILL WILL EAT THIS MARKER. The admin page editor keeps only
+       the formats it knows, and a bare div with a data attribute is
+       not one of them. Open one of these guides in the admin editor,
+       save, and the panel silently disappears — the page still renders,
+       just without its chart. Until the editor is fixed, these pages
+       are edited through SQL. Same hazard as the .inspo-cta blocks.
+
+       Failure is deliberately quiet: finishDemand() returns an empty
+       array on any problem and the view renders nothing. A marketing
+       page must not 500 because a reporting table is mid-rollup, and
+       showing no claim beats showing a wrong one. */
+    let demandPanel = null;
+    if (/data-bvo-panel=["']finish-demand["']/.test(page.content || '')) {
+      demandPanel = await finishDemand(bvoPool, { days: 90, limit: 12 });
+    }
+
     /* ── Related guides ───────────────────────────────────────────
        ⚠️ A SECOND RAND(), found 2026-10-05 only because the first one
        was being fixed. Same three costs: the internal links out of this
@@ -509,7 +539,7 @@ exports.guide = async (req, res) => {
     page.updatedLabel = (_modT && _pubT && _modT - _pubT > 86400000) ? _fmt(page.updated_at) : null;
 
     /* ── Article JSON-LD ─────────────────────────────────────────
-       THREE CHANGES FROM THE ORGANISATION-ONLY VERSION, each a thing
+       THREE CHANGES FROM THE ORGANIZATION-ONLY VERSION, each a thing
        Google names in its Article guidance and each previously absent:
 
          author        was { Organization }. A Person with a `url`
@@ -595,6 +625,9 @@ exports.guide = async (req, res) => {
 
     res.render('pages/inspiration-guide', {
       layout:            'layouts/main',
+      /* null unless the page carries the marker — the view renders
+         nothing at all when it is null or has no rows. */
+      demandPanel,
       pageTitle:         page.meta_title || `${page.title} | BathroomVanitiesOutlet.com`,
       metaDesc:          page.meta_desc || '',
       canonicalUrl:      `${siteUrl}/inspiration/${page.slug}`,

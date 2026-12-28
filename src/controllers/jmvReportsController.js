@@ -37,33 +37,12 @@ const LAYOUT = { layout: 'layouts/admin' };
    as the price fallback when MAP is absent. */
 const MSRP_TO_MAP = 0.66;
 
-const SYNC_TYPES = ['Vanity', 'Cabinet', 'Top'];
-const SYNC_TYPES_SQL = SYNC_TYPES.map(() => '?').join(',');
-
-/* Was `.catch(() => [])` / `.catch(() => null)`. Especially costly on this
-   dashboard: a broken query renders as "No data", which looks like a
-   legitimate empty period rather than a fault. That is exactly how the
-   Price Band Velocity panel sat blank until someone happened to question it.
-   See src/db/query.js. */
-const { safeQuery, safeQueryOne, mustQuery, mustAffect } =
-  require('../db/query')('jmv-reports');
-
-/** Build the deduped-by-group inner query fragment */
-const DEDUPED_INNER = (whereExtra = '') => `
-  SELECT m.movement_date, d.group_number, d.collection,
-         d.base_finish, d.size_nominal, d.theme, d.vanity_type,
-         d.hardware, d.top_finish, d.freepower, d.sinks, d.released,
-         MAX(m.demand_min) AS grp_max
-  FROM jmv_daily_movement m
-  JOIN jmv_dimensions d ON d.sku = m.sku
-  WHERE m.is_valid = 1
-    AND m.demand_min > 0
-    AND d.product_type IN (${SYNC_TYPES_SQL})
-    ${whereExtra}
-  GROUP BY m.movement_date, d.group_number, d.collection,
-           d.base_finish, d.size_nominal, d.theme, d.vanity_type,
-           d.hardware, d.top_finish, d.freepower, d.sinks, d.released
-`;
+/* SYNC_TYPES and DEDUPED_INNER moved to src/utils/jmvDemand.js on
+   2026-12-28, when the same numbers started appearing on a customer-facing
+   page. Two copies of a demand definition is how the dashboard and the
+   marketing page quietly disagree, and nobody cross-checks a marketing page
+   against a dashboard. Imported, not redefined. */
+const { SYNC_TYPES, SYNC_TYPES_SQL, DEDUPED_INNER } = require('../utils/jmvDemand');
 
 /* ─────────────────────────────────────────────────────────────────────
    DASHBOARD
@@ -232,7 +211,7 @@ async function dashboard(req, res) {
     // ── Top collections (group-deduped) ──────────────────────────────
     /* CHANGED 2026-09-03 — collection-less rows are excluded outright.
 
-       Earlier today I labelled the blank bucket "Tops & Sinks (no
+       Earlier today I labeled the blank bucket "Tops & Sinks (no
        collection)" so it would stop reading as missing data. That was the
        wrong call: naming it kept a non-collection in a chart of collections,
        where it ranked 4th and pushed real collections down. It is not a
@@ -443,7 +422,7 @@ async function dashboard(req, res) {
     //
     // Instead: collapse to exactly one row per (movement_date, group_number),
     // capturing MAX(demand_min) for dedup and a binary has_fp flag that is 1
-    // if ANY SKU in the group has a recognised FreePower attribute value.
+    // if ANY SKU in the group has a recognized FreePower attribute value.
     /* ── FreePower attach rate ────────────────────────────────────────
        REWRITTEN 2026-09-02. The old query was wrong three separate ways;
        the SQL error was only the most visible of them.
@@ -519,7 +498,7 @@ async function dashboard(req, res) {
        All four queries are SKU-level over product_type = 'Top'.
     ═══════════════════════════════════════════════════════════════════ */
 
-    // Stone finish by demand — what colour is selling
+    // Stone finish by demand — what color is selling
     const topsByFinish = hasDims ? await safeQuery(
       `SELECT d.top_finish, SUM(m.demand_min) AS total_drawdown,
               COUNT(DISTINCT d.sku) AS sku_count
@@ -712,7 +691,7 @@ async function dashboard(req, res) {
     const comboBySize       = hasDims ? await demandBySize(COMBO)       : [];
 
     /* Base finish × top finish. The pairing unique to combos — which
-       cabinet colour sells against which stone. This is the panel that
+       cabinet color sells against which stone. This is the panel that
        has no equivalent in either of the other two reports. */
     const comboFinishPair = hasDims ? await safeQuery(
       `SELECT d.base_finish, d.top_finish, SUM(m.demand_min) AS total_drawdown

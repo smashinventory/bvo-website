@@ -123,12 +123,12 @@ console.log('\n-- content keys match the live filter values --');
   check(missing.length === 0, `every nav style has content${missing.length ? ' — missing: ' + missing.join(', ') : ''}`);
   check(extra.length === 0,   `no content for a style the nav never links${extra.length ? ' — orphaned: ' + extra.join(', ') : ''}`);
 
-  /* Colour keys are family keys, not labels — 'wood_m', not 'Med Wood'. Using
+  /* Color keys are family keys, not labels — 'wood_m', not 'Med Wood'. Using
      the label would silently never match. */
   const colorKeys = Object.keys(LAND.COLOR);
   check(colorKeys.every(k => /^[a-z_]+$/.test(k)),
-        `colour keys are family keys, not display labels (${colorKeys.join(', ')})`);
-  check(colorKeys.length === 9, `9 colour families have content (found ${colorKeys.length})`);
+        `color keys are family keys, not display labels (${colorKeys.join(', ')})`);
+  check(colorKeys.length === 9, `9 color families have content (found ${colorKeys.length})`);
   check(Object.keys(LAND.SIZE).length === 9, '9 size buckets have content');
 }
 
@@ -394,7 +394,7 @@ console.log('\n-- promotion logic (real code, lifted and run) --');
     T('an accessory type on the faucets collection does NOT',
       run({ slug: 'faucets', attrFilters: { product_type: ['Bench'] }, total: 84 }), null);
     T('unknown value does NOT',               run({ attrFilters: { style: ['ZZZUnknown'] }, total: 900 }), null);
-    T('colour + exact-colour does NOT',       run({ colorFamilyParam: ['white'], colorExactParam: ['Pure White'], total: 900 }), null);
+    T('color + exact-color does NOT',       run({ colorFamilyParam: ['white'], colorExactParam: ['Pure White'], total: 900 }), null);
     T('threshold 0 promotes a thin page',     run({ attrFilters: { style: ['Coastal'] }, total: 7, min: 0 }),
       'Coastal Bathroom Vanities | Light & Airy Designs | BVO');
     T('threshold 5000 blocks a fat page',     run({ attrFilters: { style: ['Transitional'] }, total: 2808, min: 5000 }), null);
@@ -438,7 +438,7 @@ check(/\$\{canonicalUrl\}\?\$\{_landing\.param\}=\$\{encodeURIComponent\(_landin
      resolves on NO other content collection. That held only while all three
      content collections had disjoint facets. Adding sink copy to
      bathroom-vanities-with-tops made it fail 27 times — not because
-     anything leaked, but because style, colour and size are DECLARED on
+     anything leaked, but because style, color and size are DECLARED on
      bathroom-vanities-with-tops in pathFilters (`on:` lists), return real
      products there, and are in the sitemap on purpose. They simply have no
      landing copy on that collection, which is the documented KNOWN GAP in

@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="/css/site3.css?v=31"><!-- site3: injected per-page (perf) -->
+<link rel="stylesheet" href="/css/site3.css?v=32"><!-- site3: injected per-page (perf) -->
 <%/* Inspiration Guide — /inspiration/:slug */%>
 <div class="inspo-guide-wrap">
 
@@ -132,7 +132,64 @@
 
         <%/* Article body */%>
         <div class="inspo-guide-content">
-          <%- page.content %>
+          <%#
+            LIVE DATA PANEL, 2026-12-28.
+
+            The body is split on the marker and the panel rendered between
+            the halves, so an editor controls WHERE it appears by moving the
+            marker in the article. With no marker the split returns one
+            piece and this is byte-identical to the old single output.
+
+            Bars are CSS widths, not a chart library. Chart.js is not loaded
+            on the storefront and adding a CDN script would mean a CSP
+            change for one panel. More to the point, CSS bars put the real
+            numbers in the HTML where a crawler and a screen reader can read
+            them, and they render with JavaScript off.
+          %>
+          <%
+            /* Split on the marker FIRST, then decide. Two defects this avoids,
+               both found by testing the view in isolation rather than trusting
+               the controller:
+                 1. gating only on the data would render the panel on a page
+                    with no marker, if a caller ever passed demandPanel in;
+                 2. with no data the raw marker div would survive into the
+                    page source. It is invisible, but it leaks an internal
+                    attribute and is the kind of thing that ends up in a
+                    screenshot. Splitting always removes it. */
+            const _MARKER = /<div\s+data-bvo-panel=["']finish-demand["']\s*><\/div>/i;
+            const _raw    = String(page.content || '');
+            const _marked = _MARKER.test(_raw);
+            const _parts  = _marked ? _raw.split(_MARKER) : [_raw];
+            const _hasPanel = _marked
+              && demandPanel && demandPanel.rows && demandPanel.rows.length;
+          %>
+          <%- _parts[0] %>
+
+          <% if (_hasPanel) { %>
+            <figure class="bvo-demand" role="group" aria-labelledby="bvo-demand-cap">
+              <figcaption id="bvo-demand-cap" class="bvo-demand__cap">
+                <strong>What is moving right now</strong>
+                <span>Finishes ranked by units moving across the collections we
+                carry, last <%= demandPanel.days %> days. Based on our own
+                sources and updated automatically.</span>
+              </figcaption>
+              <ol class="bvo-demand__list">
+                <% demandPanel.rows.forEach(function (r, i) { %>
+                  <li class="bvo-demand__row<%= i === 0 ? ' is-top' : '' %>">
+                    <span class="bvo-demand__label"><%= r.finish %></span>
+                    <span class="bvo-demand__track">
+                      <%# Inline width is the datum itself, so it cannot live in a stylesheet. %>
+                      <span class="bvo-demand__bar" style="width:<%= r.pct %>%"></span>
+                    </span>
+                    <span class="bvo-demand__val"><%= r.units.toLocaleString('en-US') %></span>
+                  </li>
+                <% }); %>
+              </ol>
+            </figure>
+          <% } %>
+          <%# The tail renders whether or not the panel did, so a data outage
+              never swallows the rest of the article. %>
+          <% if (_parts.length > 1) { %><%- _parts.slice(1).join('') %><% } %>
         </div>
 
         <%/* ── Social Share Bar ──────────────────────────────────── */%>

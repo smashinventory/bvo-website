@@ -5,7 +5,7 @@
    measurement artifact, not a real bug: site3.css loads deferred on the
    homepage (swapped in after first paint), and the measurement ran before
    the sheet applied. The rule above, background:var(--navy,#182840), works.
-   Same colour either way; safe to delete in a later clean-up. */
+   Same color either way; safe to delete in a later clean-up. */
 .hp-inspo-browse-btn{background-color:#182840}
 .hp-inspo-browse-btn:hover{background-color:#243d60}
 .checkout-check{display:flex;align-items:flex-start;gap:.55rem;margin-top:.9rem;font-size:.875rem;color:var(--color-navy,#182840);cursor:pointer;line-height:1.45}.checkout-check input{margin:.18rem 0 0;flex-shrink:0;width:16px;height:16px;accent-color:var(--color-navy,#182840);cursor:pointer}.checkout-radio-group{border:0;padding:1rem 0 0;margin:1rem 0 0;border-top:1px solid var(--border,#e8e4dc)}.checkout-radio-group legend{font-size:.82rem;font-weight:700;color:var(--color-navy,#182840);padding:0;margin-bottom:.2rem}.checkout-radio-group .checkout-check{margin-top:.5rem}.checkout-radio-group .checkout-field-hint{display:block;margin-top:.6rem}#shipping-address-wrap[hidden]{display:none}
@@ -264,7 +264,28 @@ span.lb-learn-btn{display:inline-block;cursor:pointer}
    clicks — and internal links out of a guide are the whole mechanism by
    which a reader moves from reading to shopping.
 
-   Underline rather than colour alone: colour on its own fails WCAG 1.4.1
+   Underline rather than color alone: color on its own fails WCAG 1.4.1
    for readers who cannot distinguish it from body text. */
 .inspo-guide-content a{color:var(--amber,#926a21);text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}
 .inspo-guide-content a:hover,.inspo-guide-content a:focus-visible{color:var(--navy,#182840);text-decoration-thickness:2px}
+
+/* ── Live demand panel on inspiration guides (2026-12-28) ───────────────
+   Bars are CSS widths set inline from the data. No chart library: Chart.js
+   is admin-only, a CDN script would need a CSP change for one panel, and
+   real numbers in the HTML read better to crawlers and screen readers.   */
+.bvo-demand{margin:2rem 0;padding:1.25rem 1.25rem 1rem;border:1px solid #e3e0d8;border-radius:6px;background:#faf9f6}
+.bvo-demand__cap{display:block;margin:0 0 1rem;padding:0}
+.bvo-demand__cap strong{display:block;font-size:1.05rem;margin-bottom:.3rem}
+.bvo-demand__cap span{display:block;font-size:.85rem;line-height:1.5;color:#6b6659}
+.bvo-demand__list{list-style:none;margin:0;padding:0}
+.bvo-demand__row{display:grid;grid-template-columns:minmax(7rem,11rem) 1fr auto;align-items:center;gap:.65rem;padding:.3rem 0}
+.bvo-demand__label{font-size:.85rem;line-height:1.3;color:#2f2b24;overflow-wrap:anywhere}
+.bvo-demand__track{display:block;height:1.1rem;background:#ece9e1;border-radius:3px;overflow:hidden}
+.bvo-demand__bar{display:block;height:100%;background:#45586b;border-radius:3px}
+.bvo-demand__row.is-top .bvo-demand__bar{background:#2f3d4c}
+.bvo-demand__val{font-size:.8rem;color:#6b6659;font-variant-numeric:tabular-nums;min-width:3.5rem;text-align:right}
+@media (max-width:600px){
+  /* Label above the bar — 11rem of label on a phone leaves no bar. */
+  .bvo-demand__row{grid-template-columns:1fr auto;gap:.25rem .5rem}
+  .bvo-demand__label{grid-column:1/-1}
+}
