@@ -229,6 +229,23 @@ ok('no diskStorage left in the trade upload path',
 ok('the intake holds uploads in memory',
    /memoryStorage/.test(tu),
    'nothing untrusted should reach the filesystem un-re-encoded');
+
+/* ⚠️ THE FORM MUST NOT OFFER WHAT THE SERVER REFUSES — added 2026-12-27.
+   The backend stopped accepting PDF under #464, but the file inputs still
+   advertised .pdf and the hint still said "or PDF". An applicant would pick
+   a certificate, complete the whole form, and only be told at submit. That
+   is a worse outcome than never offering it. These two live in different
+   files, so nothing but a gate keeps them in step. */
+const ta = R('views/pages/trade-apply.ejs');
+ok('no file input still offers .pdf',
+   !/accept="[^"]*\.pdf/.test(ta),
+   'the server refuses PDF; advertising it wastes the applicant\'s time');
+ok('the visible hint does not promise PDF either',
+   !/JPG, PNG, WEBP,? (or )?HEIC or PDF/i.test(ta),
+   'the helper text is the other half of the same promise');
+ok('both uploads still offer the formats the server DOES accept',
+   (ta.match(/accept="\.jpg,\.jpeg,\.png,\.webp,\.heic"/g) || []).length === 2,
+   'card and resale inputs must both match the sniff allow-list');
 ok('the admin doc route confines paths to the docs directory',
    /resolved\.startsWith\(path\.resolve\(docsDir\(\)\)\)/.test(tc),
    'a hand-edited row must not turn this into an arbitrary file reader');

@@ -134,14 +134,21 @@
       <h2>Verification</h2>
       <div class="trade-field">
         <label for="t_card">Business card <span class="trade-req">*</span></label>
-        <input type="file" id="t_card" name="card_doc" accept=".jpg,.jpeg,.png,.webp,.heic,.pdf" required>
+        <%# ⚠️ .pdf REMOVED FROM accept — TASK #464, 2026-12-27. Must stay in
+            step with what src/utils/tradeUploads.js will actually accept.
+            Offering a format the server then refuses is worse than not
+            offering it: the applicant picks a file, fills the whole form,
+            and only finds out at submit. gate_tiers_and_trade asserts this
+            list and the hint below both match the backend. %>
+        <input type="file" id="t_card" name="card_doc" accept=".jpg,.jpeg,.png,.webp,.heic" required>
         <%# Owner, 2026-10-21: "Biz card to qualify — sales tax id if they
             want sales tax exemption." The two are DECOUPLED, which keeps
             the privacy exposure as small as it can be: most applicants
             upload a card and nothing else. %>
         <p class="trade-hint">
           A photo is fine. This is all that is needed to qualify.
-          JPG, PNG, WEBP, HEIC or PDF, up to 10MB.
+          JPG, PNG, WEBP or HEIC, up to 10MB. If yours is a PDF, a screenshot
+          or a photo of it works.
         </p>
       </div>
 
@@ -161,8 +168,12 @@
         </div>
         <div class="trade-field">
           <label for="t_resale">Resale certificate</label>
-          <input type="file" id="t_resale" name="resale_doc" accept=".jpg,.jpeg,.png,.webp,.heic,.pdf">
-          <p class="trade-hint">Only needed if you are claiming exemption. Without one we charge sales tax normally.</p>
+          <%# ⚠️ .pdf REMOVED — see the card input above. A resale certificate
+              is the upload most likely to BE a PDF, so the hint says plainly
+              what to do instead rather than leaving the applicant stuck. %>
+          <input type="file" id="t_resale" name="resale_doc" accept=".jpg,.jpeg,.png,.webp,.heic">
+          <p class="trade-hint">Only needed if you are claiming exemption. Without one we charge sales tax normally.
+            JPG, PNG, WEBP or HEIC — if your certificate is a PDF, a screenshot of it is fine.</p>
         </div>
       </div>
     </div>
