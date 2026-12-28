@@ -44,6 +44,22 @@ const MSRP_TO_MAP = 0.66;
    against a dashboard. Imported, not redefined. */
 const { SYNC_TYPES, SYNC_TYPES_SQL, DEDUPED_INNER } = require('../utils/jmvDemand');
 
+/* ⚠️ RESTORED 2026-12-28, same day it was deleted by accident. The
+   extraction above lifted everything between `const SYNC_TYPES` and the end
+   of DEDUPED_INNER — and this require sat BETWEEN those two, so it went with
+   them. 51 call sites below lost their functions and the whole dashboard
+   answered "safeQueryOne is not defined". It reached production because
+   `node --check` proves a file PARSES, not that its identifiers resolve, and
+   nothing in the suite loads this controller.
+
+   Was `.catch(() => [])` / `.catch(() => null)`. Especially costly on this
+   dashboard: a broken query renders as "No data", which looks like a
+   legitimate empty period rather than a fault. That is exactly how the
+   Price Band Velocity panel sat blank until someone happened to question it.
+   See src/db/query.js. */
+const { safeQuery, safeQueryOne, mustQuery, mustAffect } =
+  require('../db/query')('jmv-reports');
+
 /* ─────────────────────────────────────────────────────────────────────
    DASHBOARD
 ───────────────────────────────────────────────────────────────────── */
