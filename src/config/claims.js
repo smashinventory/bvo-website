@@ -204,6 +204,60 @@ const CLAIMS = [
         + 'was the category error described in the header. Keep it, write more '
         + 'like it, and do not ask it for a receipt.',
   },
+
+  // ── Expertise ─────────────────────────────────────────────────────────────
+  /* Added 2026-12-28. Both confirmed by the owner that day, and both are
+     FACTUAL rather than puffery by this file's own test: one is an
+     employment history and the other is a count, so a customer — or a
+     contractor on the phone — could hold us to either. They are registered
+     before any copy uses them, which is the first time that has happened in
+     this file rather than the other way round.
+
+     These two are the substantiation for the whole expertise argument in
+     BVO_GOOGLE_ADS_KEYWORD_PLAN.md §2.3 and §9.2a. Everything there —
+     "you won't be guessing", "you won't be explaining your job to us",
+     "we know what your inspector will look for" — rests on these. If either
+     stops being true, that copy has to come down with it. */
+  {
+    id: 'expertise.staff_includes_ex_trade',
+    published: false,   // registered ahead of the copy; see the gate's note
+    text: 'Our team includes former builders and contractors who know the '
+        + 'building codes.',
+    surfaces: [],   // not yet published anywhere — registered ahead of the copy
+    status: 'owner_stated',
+    receipt: null,
+    note: 'Confirmed by the owner 2026-12-28. No personnel record is held in '
+        + 'the codebase and none is needed for this to be honest, but three '
+        + 'things decide whether it STAYS honest and none is recorded yet: '
+        + 'which staff, whether they are reachable on the published contact '
+        + 'channels, and whether a code question actually gets an answer '
+        + 'rather than a transfer. This is the strongest trade-facing '
+        + 'sentence available and also the easiest to break — if the people '
+        + 'it describes leave, or stop answering the phone, the claim goes '
+        + 'with them. Per the §1.4 entity rule this is PEOPLE\'s experience: '
+        + 'it must never be restated as a claim about the showroom business. '
+        + 'Do NOT extend it into specific code figures — inches, amperages, '
+        + 'article numbers vary by edition and local amendment, and one wrong '
+        + 'number in front of a permit-holder discredits everything beside it.',
+  },
+  {
+    id: 'expertise.buyers_served_12000',
+    published: false,   // registered ahead of the copy; see the gate's note
+    text: 'Collectively, we have served over 12,000 bathroom remodeling buyers.',
+    surfaces: [],   // not yet published anywhere — registered ahead of the copy
+    status: 'owner_stated',
+    receipt: null,
+    note: 'Confirmed by the owner 2026-12-28 as "collectively over 12,000". '
+        + '⚠️ THE WORD "COLLECTIVELY" IS LOAD-BEARING AND MUST NOT BE DROPPED '
+        + 'IN EDITING. It is what makes the number a team total across '
+        + 'careers rather than an implied 12,000 orders shipped by '
+        + 'bathroomvanitiesoutlet.com, which the orders table would not '
+        + 'support. Pros count, so the figure has to survive being asked how '
+        + 'it is counted. No basis document exists; it cannot be reconciled '
+        + 'against the BVO database because most of it predates the site. '
+        + 'Never round it upward in retelling — "over 12,000" is the ceiling '
+        + 'of what was stated, not a floor to grow from.',
+  },
 ];
 
 /* ── Claims that may NEVER be published without an entry above ──────────────
@@ -264,6 +318,36 @@ const GUARDED_PHRASES = [
                         // freight, and the non-returnable categories. Want the
                         // feeling without the exposure? "Buy with confidence"
                         // is subjective and carries no term. Use that.
+
+  /* ── EXCLUSIVITY, added 2026-12-28 ──────────────────────────────────────
+     These are measurable in the sense this file requires: "the only retailer
+     who X" is checkable against a finite set of sellers, so a customer or a
+     competitor can hold us to it. That is what separates them from
+     "industry-leading" or "best-in-class", which are puffery by the header's
+     test and are deliberately NOT listed here — adding those would be the
+     exact category error the header forbids, however boastful they sound.
+
+     ⚠️ MUCH NARROWER THAN THE BUILD PLAN ASKED FOR, AND THE NARROWING IS THE
+     POINT. BVO_MARKETING_BUILD_PLAN.md item 1.3 called for a nine-phrase ban
+     list. Checked against this file's own doctrine, six of those nine were
+     puffery and two ('lowest price', 'lifetime warranty') were already
+     guarded above, so the list collapses to the three below. The
+     superlative-style phrases that ARE dangerous are already handled better
+     by NEVER_PUBLISHABLE, which cannot be earned with a receipt at all.
+
+     WHY THESE MATTER COMMERCIALLY, NOT JUST LEGALLY. The positioning method
+     is to describe BVO's own standard so specifically that the reader draws
+     the comparison themselves. The moment the page says "the only retailer",
+     the inference becomes an assertion — the reader stops concluding and
+     starts doubting, and a doubting reader checks. Specificity persuades;
+     exclusivity invites refutation.
+
+     Bare 'only' is deliberately absent: "cabinet only" is a real product
+     type with 333 SKUs behind it, and guarding the bare word would fail on
+     the catalogue itself. */
+  'the only retailer',
+  'the only seller',
+  'no other retailer',
 ];
 
 function byId(id) {

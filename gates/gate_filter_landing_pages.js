@@ -51,13 +51,18 @@ console.log('\n=== gate_filter_landing_pages ===\n');
 /* ───────────── 1. the content itself ───────────── */
 console.log('-- content map --');
 const all = LAND.allEntries();
-check(all.length === 38, `38 filter values have content (found ${all.length})`);
+check(all.length === 40, `40 filter values have content (found ${all.length})`);
 {
   const byC = {};
   for (const e of all) byC[e.collection] = (byC[e.collection] || 0) + 1;
   check(byC['bathroom-vanities'] === 27, `27 vanity values (found ${byC['bathroom-vanities']})`);
   check(byC['faucets']           ===  6, `6 faucet types (found ${byC['faucets']})`);
   check(byC['accessories']       ===  5, `5 accessory types (found ${byC['accessories']})`);
+  /* 2 sink configurations on bathroom-vanities-with-tops, added 2026-12-28.
+     Counted separately so that deleting one is a failure rather than a
+     silently smaller total. */
+  check(byC['bathroom-vanities-with-tops'] === 2,
+        `2 sink configurations (found ${byC['bathroom-vanities-with-tops']})`);
   check(all.every(e => e.collection && e.param && e.value),
         'every entry carries a collection, a param and a value');
 }
@@ -187,6 +192,14 @@ console.log('\n-- promotion logic (real code, lifted and run) --');
         attrFilters: o.attrFilters || {},
         colorFamilyParam: o.colorFamilyParam || [],
         colorExactParam: o.colorExactParam || [],
+        /* `productTypes` is new, 2026-12-28, and its absence is why this
+           harness went red the moment the sink candidate was added — which
+           is the harness working. It is req.query.type, the LEGACY type
+           param, and it is a DIFFERENT home from attrFilters.product_type
+           above. The sink configuration on bathroom-vanities-with-tops
+           lives here and nowhere else, so without this stub the lifted
+           block throws a ReferenceError rather than reporting a verdict. */
+        productTypes: o.productTypes || [],
         result: { total: o.total === undefined ? 1000 : o.total },
         /* Follows the real default rather than a literal, so this harness
            cannot drift from the shipped threshold. */
@@ -210,6 +223,45 @@ console.log('\n-- promotion logic (real code, lifted and run) --');
     T('size_in=36 (742) promotes',
       run({ attrFilters: { size_in: ['36'] }, total: 742 }),
       '36 Inch Bathroom Vanities | Single Sink | BVO');
+
+    /* ── SINK CONFIGURATION, added 2026-12-28 ───────────────────────────
+       These two pages resolved 200 for months while rendering the PARENT's
+       title, "Bathroom Vanities With Tops", because the candidate list had
+       no branch reading req.query.type. Content alone would not have fixed
+       it: the config and the candidate are two halves of one change, and
+       these assertions fail if either half is reverted. They carry the two
+       largest terms in the keyword set — 90,500 and 33,100 a month. */
+    T('type=Single Sink Vanity With Top on tops promotes',
+      run({ slug: 'bathroom-vanities-with-tops',
+            productTypes: ['Single Sink Vanity With Top'], total: 2589 }),
+      'Bathroom Vanity With Sink | Single Sink Vanities | BVO');
+    T('type=Double Sink Vanity With Top on tops promotes',
+      run({ slug: 'bathroom-vanities-with-tops',
+            productTypes: ['Double Sink Vanity With Top'], total: 1610 }),
+      'Double Sink Bathroom Vanity | Solid Wood | BVO');
+
+    /* The same sink value on the WRONG collection must stay unpromoted.
+       This is the collection-keying guarantee: borrowing copy across the
+       three vanity collections is the exact duplication the re-key on
+       2026-10-06 existed to prevent. */
+    T('the same sink value on bathroom-vanities does NOT promote',
+      run({ slug: 'bathroom-vanities',
+            productTypes: ['Double Sink Vanity With Top'], total: 1610 }),
+      null);
+
+    /* An unwritten type value must leave the page alone rather than throw
+       or promote something arbitrary. */
+    T('an unwritten type value does NOT promote',
+      run({ slug: 'bathroom-vanities-with-tops',
+            productTypes: ['Vanity Cabinet'], total: 900 }),
+      null);
+
+    /* Two type values at once is a multi-select, not a landing page. */
+    T('two sink values at once do NOT promote',
+      run({ slug: 'bathroom-vanities-with-tops', groups: 1,
+            productTypes: ['Single Sink Vanity With Top',
+                           'Double Sink Vanity With Top'], total: 4199 }),
+      null);
 
     /* The boundary is derived from the shipped default, not written as a
        literal. Pinning 24/25 meant that retuning a setting broke this gate —
@@ -315,16 +367,70 @@ check(/\$\{canonicalUrl\}\?\$\{_landing\.param\}=\$\{encodeURIComponent\(_landin
      /collections/accessories/product-type/kitchen-faucets would resolve to a
      200 page with zero products — which allPaths() would then put in the
      sitemap. */
-  const collections = [...new Set(all.map(e => e.collection))];
-  const leaks = [];
-  for (const e of all) {
-    for (const c of collections) {
-      if (c === e.collection) continue;
-      if (PF.pathFor(c, e.param, e.value)) leaks.push(`${e.value} resolves on ${c}`);
+  /* NARROWED 2026-12-28, and the reason matters.
+     This was a blanket cross-product: for every content value, assert it
+     resolves on NO other content collection. That held only while all three
+     content collections had disjoint facets. Adding sink copy to
+     bathroom-vanities-with-tops made it fail 27 times — not because
+     anything leaked, but because style, colour and size are DECLARED on
+     bathroom-vanities-with-tops in pathFilters (`on:` lists), return real
+     products there, and are in the sitemap on purpose. They simply have no
+     landing copy on that collection, which is the documented KNOWN GAP in
+     filterLandingPages.js, and an unwritten value renders as an ordinary
+     filtered page — the correct outcome.
+
+     So the blanket form was asserting "these three collections must never
+     share a facet", which was never the rule. The two real invariants are
+     kept below and are each strictly checked. */
+
+  /* (a) THE DUPLICATION INVARIANT — the one the 2026-10-06 re-key exists
+     to protect. The same (param, value) must not carry content under two
+     different collections, because that is how one collection's copy ends
+     up describing another's products. */
+  {
+    const seen = new Map();
+    const shared = [];
+    for (const e of all) {
+      const k = `${e.param}=${e.value}`;
+      if (seen.has(k)) shared.push(`${k} has content on both ${seen.get(k)} and ${e.collection}`);
+      else seen.set(k, e.collection);
     }
+    check(shared.length === 0,
+          `no (param, value) carries content on two collections${shared.length ? ' — ' + shared.join('; ') : ''}`);
   }
-  check(leaks.length === 0,
-        `no filter value resolves on a collection it does not belong to${leaks.length ? ' — ' + leaks.join('; ') : ''}`);
+
+  /* (b) THE FAUCET/ACCESSORY DISJOINTNESS — the specific case the original
+     check was written for. These two genuinely share the param
+     `product_type` and are kept apart ONLY by their `on` lists, so merging
+     them would make /collections/accessories/product-type/kitchen-faucets
+     resolve to a 200 page with zero products, which allPaths() would then
+     put in the sitemap. Asserted directly rather than as a side effect. */
+  {
+    const crossed = [];
+    for (const v of Object.keys(LAND.FAUCET_TYPE)) {
+      if (PF.pathFor('accessories', 'product_type', v)) crossed.push(`faucet "${v}" resolves on accessories`);
+    }
+    for (const v of Object.keys(LAND.ACCESSORY_TYPE)) {
+      if (PF.pathFor('faucets', 'product_type', v)) crossed.push(`accessory "${v}" resolves on faucets`);
+    }
+    check(crossed.length === 0,
+          `faucet and accessory types stay disjoint${crossed.length ? ' — ' + crossed.join('; ') : ''}`);
+  }
+
+  /* (c) The sink configurations must resolve ONLY on the tops collection.
+     `type` is declared on bathroom-vanities-with-tops alone in pathFilters;
+     widening that `on` list would put two more URLs per sibling collection
+     into the sitemap pointing at pages with no matching products. */
+  {
+    const bad = [];
+    for (const v of Object.keys(LAND.SINK_CONFIG)) {
+      for (const c of ['bathroom-vanities', 'bathroom-vanity-cabinets', 'faucets', 'accessories']) {
+        if (PF.pathFor(c, 'type', v)) bad.push(`"${v}" resolves on ${c}`);
+      }
+    }
+    check(bad.length === 0,
+          `sink configurations resolve only on bathroom-vanities-with-tops${bad.length ? ' — ' + bad.join('; ') : ''}`);
+  }
 
   /* allPaths feeds the sitemap directly, so a value in pathFilters with no
      products behind it becomes an indexed empty page. Checked the other way

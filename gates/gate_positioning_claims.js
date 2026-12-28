@@ -49,7 +49,26 @@ for (const c of reg.CLAIMS) {
   ok(!seen.has(c.id),                                     `${id}: id is unique`);
   seen.add(c.id);
   ok(typeof c.text === 'string' && c.text.length > 10,    `${id}: has claim text`);
-  ok(Array.isArray(c.surfaces) && c.surfaces.length > 0,  `${id}: names where it is published`);
+  /* `surfaces` must account for every place a claim appears — that is the
+     only record of what is live, since the gate cannot read the `pages`
+     table. Until 2026-12-28 it also had to be non-empty, which meant a claim
+     could only be registered AFTER its copy shipped. That is backwards: the
+     register is supposed to be how you earn the right to say something, so
+     pre-registering a confirmed fact before writing the page is the correct
+     order, not an omission.
+     `published: false` is that state, and it is deliberately narrow — the
+     pair of assertions below means an unpublished claim must have NO
+     surfaces and a published one must have at least one, so the flag cannot
+     be used to hide a live claim from the register. */
+  if (c.published === false) {
+    ok(Array.isArray(c.surfaces) && c.surfaces.length === 0,
+       `${id}: registered ahead of publication, so names no surfaces`);
+    ok(typeof c.note === 'string' && c.note.length > 40,
+       `${id}: unpublished claims carry a note saying what must stay true`);
+  } else {
+    ok(Array.isArray(c.surfaces) && c.surfaces.length > 0,
+       `${id}: names where it is published`);
+  }
   ok(VALID_STATUS.has(c.status),                          `${id}: status is a known value`);
   if (c.status === 'substantiated') {
     ok(typeof c.receipt === 'string' && c.receipt.length > 20,

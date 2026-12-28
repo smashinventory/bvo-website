@@ -419,11 +419,56 @@ const ACCESSORY_TYPE = {
  * KNOWN GAP, not an oversight: writing a distinct 27 for each is a
  * content job, and borrowing the vanity copy is the bug above.
  */
+/* ── SINK CONFIGURATION — /collections/bathroom-vanities-with-tops ────
+ * Added 2026-12-28. These two pages existed and resolved 200, but both
+ * rendered the PARENT's title and H1, "Bathroom Vanities With Tops" — so
+ * the words a shopper actually searched appeared nowhere on the page they
+ * landed on.
+ *
+ * The two terms behind them are the largest in the whole keyword set:
+ *   bathroom vanity with sink      90,500/mo   -> /sink/single
+ *   double sink bathroom vanity    33,100/mo   -> /sink/double
+ * (Keyword Planner, US, Dec 2025 - Nov 2026, pulled 2026-12-27.)
+ *
+ * THE TAXONOMY POINT, because it is the reason this entry reads oddly.
+ * BVO names this product "Vanity With Top" throughout — 4,199 SKUs, the
+ * product_type values below, the page titles and the Merchant Center feed.
+ * Shoppers say "with sink". Measured in the Atlanta DMA for the showroom
+ * project: "with sink" 2,400/mo against "with top" 50/mo, and the national
+ * numbers hold the same shape. So the H1 and title below deliberately use
+ * the SHOPPER's word while the product_type key keeps the catalogue's.
+ * Whether to rename the taxonomy itself is a separate, larger decision
+ * (feed, titles, URLs) and is not taken here.
+ *
+ * Keys are the resolved product_type values, not the URL slugs, because
+ * lookup() receives what the controller filtered on. pathToFilter maps
+ * /sink/single -> ?type=Single Sink Vanity With Top; see pathFilters.js.
+ */
+const SINK_CONFIG = {
+  'Single Sink Vanity With Top': {
+    crumb: 'With Sink',
+    h1:    'Bathroom Vanity With Sink',
+    title: 'Bathroom Vanity With Sink | Single Sink Vanities | BVO',
+    meta:  'Single sink bathroom vanities supplied with the top and basin, in solid wood and furniture-grade construction. One price for the cabinet, the top and the sink.',
+    intro: 'A vanity "with sink" means the cabinet, the countertop and the basin arrive together at one price, rather than three decisions that have to be made to match. That matters more than it sounds: the top has to be cut for the cabinet and drilled for the faucet, and buying the three separately is where most of the fit problems in a bathroom project begin. Everything here ships as a complete unit.',
+  },
+  'Double Sink Vanity With Top': {
+    crumb: 'Double Sink',
+    h1:    'Double Sink Bathroom Vanity',
+    title: 'Double Sink Bathroom Vanity | Solid Wood | BVO',
+    meta:  'Double sink bathroom vanities with the tops and basins included, in solid wood and furniture-grade construction. Widths for primary and shared bathrooms.',
+    intro: 'Two basins need width before they need anything else, and the usable counter between and beside them is what decides whether a double vanity feels generous or cramped. Below about 60 inches two sinks leave very little surface either side, which is why many people with a shared bathroom are happier with one large basin and an unbroken run of counter. Every vanity here comes with its top and basins already matched and drilled.',
+  },
+};
+
 const COLLECTIONS = {
   'bathroom-vanities': {
     style:        STYLE,
     color_family: COLOR,
     size_in:      SIZE,
+  },
+  'bathroom-vanities-with-tops': {
+    type: SINK_CONFIG,
   },
   'faucets': {
     product_type: FAUCET_TYPE,
@@ -461,6 +506,6 @@ function allEntries() {
 }
 
 module.exports = {
-  COLLECTIONS, STYLE, COLOR, SIZE, FAUCET_TYPE, ACCESSORY_TYPE,
+  COLLECTIONS, STYLE, COLOR, SIZE, FAUCET_TYPE, ACCESSORY_TYPE, SINK_CONFIG,
   lookup, allEntries,
 };

@@ -1552,6 +1552,31 @@ exports.show = async (req, res, next) => {
       if ((attrFilters.product_type || []).length === 1) {
         candidates.push(['product_type', attrFilters.product_type[0]]);
       }
+      /* type — the LEGACY product-type param, which is where the sink
+         configuration on bathroom-vanities-with-tops actually lives.
+         Added 2026-12-28.
+
+         This is a fourth home, distinct from attrFilters.product_type
+         above, and the distinction is the whole reason /sink/single and
+         /sink/double rendered the parent's title for months: the sidebar
+         picks ONE of the two Type groups, and on bathroom-vanities-with-tops
+         there is no product_type attribute def, so the legacy name="type"
+         group is the one that renders. pathToFilter rewrites
+         /sink/single -> ?type=Single Sink Vanity With Top, which lands in
+         `productTypes` (req.query.type) and nowhere else. The candidate
+         list had no branch reading it, so lookup() was never called for
+         these pages however much content was written for them.
+
+         productTypes.length > 0 is already counted in
+         activeFilterGroupCount above, so the !== 1 guard at the top of this
+         block behaves correctly for these URLs with no change.
+
+         Safe on every other collection: lookup() returns null for any
+         (collection, param, value) with no copy written, which is every
+         type value except the two sink configurations. */
+      if (productTypes.length === 1) {
+        candidates.push(['type', productTypes[0]]);
+      }
       if (candidates.length !== 1) return null;
 
       const [param, value] = candidates[0];
