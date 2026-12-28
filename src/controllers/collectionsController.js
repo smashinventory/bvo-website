@@ -52,6 +52,7 @@ const pathFilters                                       = require('../config/pat
 /* Title/meta/H1/intro per filter value, plus the lookup. Separate file so
    the copy can be reviewed and gated without reading controller logic. */
 const filterLandingPages                                = require('../config/filterLandingPages');
+const filterLanding                                     = require('../utils/filterLanding');
 const jmvReviewService                                  = require('../services/jmvReviewService');
 
 /* ── Color family hex lookup: family_key → hex / border ──────────── */
@@ -944,13 +945,63 @@ exports.show = async (req, res, next) => {
                            + (mgMinPrice != null || mgMaxPrice != null ? 1 : 0);
       const mgNoindex = mgFilterCount >= 2;
 
+      /* ── FILTER LANDING on the MODEL-GROUP path ───────────────────────
+         Added 2026-12-28. This branch returns below, so the landing block
+         further down the file never ran for a model-group collection —
+         which is every page under bathroom-vanities-with-tops, including
+         /sink/single and /sink/double, the two URLs carrying the largest
+         terms in the keyword set (90,500 and 33,100 a month). They
+         resolved 200 and rendered the PARENT's title and H1.
+
+         Same helper as the product path, so the two cannot drift.
+
+         THE CANDIDATE IS THE TYPE, AND ONLY THE TYPE. mgFilterCount above
+         counts sizes, brands, colour and price but NOT mgActiveTypes, so
+         "exactly one filter group" here means: no other group active, and
+         exactly one type. Reusing mgFilterCount rather than recomputing
+         keeps this honest if that list ever changes.
+
+         `total` is mgTotal — MODEL COLLECTIONS, not products. Deliberate,
+         and documented in the helper: 28 model collections is not a thin
+         page even though 28 products would be. */
+      const mgLanding = filterLanding.resolve({
+        slug,
+        candidates: (mgFilterCount === 0 && mgActiveTypes.length === 1)
+                      ? [['type', mgActiveTypes[0]]]
+                      : [],
+        total: mgTotal,
+        minProducts: filterLanding.thresholdFrom(res),
+      });
+
+      /* Self-canonical to the clean path when promoted, exactly as the
+         product path does. pathFor() is the same function the links are
+         built with, so the canonical and the href cannot disagree; a value
+         with no clean path falls back to the ?param= form rather than
+         inventing a URL. */
+      const mgEffectiveCanonical = mgLanding
+        ? (() => {
+            const p = pathFilters.pathFor(slug, mgLanding.param, mgLanding.value);
+            return p ? `${mgSiteUrl}${p}`
+                     : `${mgCanonicalUrl}?${mgLanding.param}=${encodeURIComponent(mgLanding.value)}`;
+          })()
+        : mgCanonicalUrl;
+
       return res.render('pages/collection', {
         sd,
-        sdCtx: sdCollectionCtx(res, category, mgCanonicalUrl, null),
-        pageTitle:    `${category.meta_title || category.name} | BathroomVanitiesOutlet.com`,
-        metaDesc:     category.meta_desc || category.description || '',
-        canonicalUrl: mgCanonicalUrl,
+        /* mgLanding threaded through all four, mirroring the product path.
+           When null every value below is byte-identical to what this branch
+           served before, which is the no-op guarantee for the other
+           model-group collections. */
+        sdCtx: sdCollectionCtx(res, category, mgEffectiveCanonical, null, mgLanding),
+        pageTitle:    mgLanding
+                        ? mgLanding.title
+                        : `${category.meta_title || category.name} | BathroomVanitiesOutlet.com`,
+        metaDesc:     mgLanding
+                        ? mgLanding.meta
+                        : (category.meta_desc || category.description || ''),
+        canonicalUrl: mgEffectiveCanonical,
         noindex:      mgNoindex,
+        landing:      mgLanding,
         category,
         displayMode:  'model-group',
         // Model data
@@ -1577,23 +1628,18 @@ exports.show = async (req, res, next) => {
       if (productTypes.length === 1) {
         candidates.push(['type', productTypes[0]]);
       }
-      if (candidates.length !== 1) return null;
-
-      const [param, value] = candidates[0];
-      const content = filterLandingPages.lookup(slug, param, value);
-      if (!content) return null;   // no copy written for this value — leave the page alone
-
-      /* The threshold. Read from settings so it is tunable without a deploy;
-         the ?? chain means a missing settings block falls back to 25 rather
-         than to 0, because defaulting to "promote everything" on a config
-         slip is the failure that ships thin pages. */
-      const minProducts = Number(
-        ((res.locals.settings || {}).seo || {}).filter_landing_min_products ?? 10
-      );
-      if (!Number.isFinite(minProducts)) return null;
-      if ((result.total || 0) < minProducts) return null;
-
-      return { param, value, total: result.total, ...content };
+      /* The decision itself now lives in src/utils/filterLanding.js so that
+         the model-group branch (which returns at ~line 947, long before
+         this) can make the same call. Extracted 2026-12-28 as a provable
+         no-op for this path: same candidate rule, same lookup, same
+         threshold source, same fallback. See that file's header for why the
+         duplication alternative was rejected. */
+      return filterLanding.resolve({
+        slug,
+        candidates,
+        total: result.total,
+        minProducts: filterLanding.thresholdFrom(res),
+      });
     })();
 
     /* ── Model landing copy ───────────────────────────────────────────────

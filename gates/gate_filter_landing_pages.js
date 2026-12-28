@@ -140,16 +140,27 @@ console.log('\n-- the promotion threshold --');
    project repeatedly. What must actually hold is that the two defaults AGREE
    and that neither is zero: a fallback of 0 would promote every thin page on a
    config slip, which is the one outcome the threshold exists to prevent. */
+/* ⚠️ THE FALLBACK MOVED 2026-12-28, and these assertions moved with it rather
+   than being relaxed. It used to be an inline `?? 10` in the controller;
+   extracting the decision into src/utils/filterLanding.js so the model-group
+   branch could share it took the constant with it. The invariant is unchanged
+   — the two defaults must agree and neither may be 0 — only its address. */
+const util        = read('src/utils/filterLanding.js');
 const settDefault = (sett.match(/filter_landing_min_products:\s*(\d+)/) || [])[1];
-const ctrlDefault = (ctrl.match(/filter_landing_min_products\s*\?\?\s*(\d+)/) || [])[1];
+const utilDefault = (util.match(/DEFAULT_MIN\s*=\s*(\d+)/) || [])[1];
 check(settDefault !== undefined, 'themeSettings defines a threshold default');
-check(ctrlDefault !== undefined, 'the controller defines a fallback threshold');
-check(settDefault === ctrlDefault,
-      `the two defaults agree (themeSettings ${settDefault}, controller ${ctrlDefault})`);
-check(Number(ctrlDefault) > 0,
+check(utilDefault !== undefined, 'filterLanding defines a fallback threshold');
+check(settDefault === utilDefault,
+      `the two defaults agree (themeSettings ${settDefault}, filterLanding ${utilDefault})`);
+check(Number(utilDefault) > 0,
       'the fallback is not 0 (0 would promote every thin page on a config slip)');
-check(/filter_landing_min_products/.test(ctrl),
-      'the controller reads the threshold by name');
+check(/filter_landing_min_products/.test(util),
+      'filterLanding reads the threshold by name');
+/* And the controller must still be the thing that READS settings and hands
+   the value over — if it stopped calling thresholdFrom(res), the Theme Editor
+   field would go dead and only the default would ever apply. */
+check(/filterLanding\.thresholdFrom\(res\)/.test(ctrl),
+      'the controller passes the live setting into the helper');
 
 /* THE SETTING MUST BE REACHABLE. For days the comment in filterLandingPages.js
    and the architecture doc both said this number was "tunable in the Theme
@@ -167,6 +178,54 @@ check(!/<\s*25\b/.test(ctrl.split('const _landing')[1] || '') ||
       /minProducts/.test(ctrl),
       'the comparison uses the settings value, not a hardcoded number');
 
+/* ───────────── 3b. REACHABILITY ─────────────
+   Added 2026-12-28 after shipping a correct fix that never ran.
+
+   §4 below lifts the decision block and executes it, which proves the logic
+   is RIGHT. It cannot prove the logic is REACHED, and that is precisely how
+   the sink pages shipped broken: collectionsController.show() has two render
+   paths, the model-group branch returns ~573 lines before the landing block,
+   and bathroom-vanities-with-tops is a model-group collection. Config right,
+   candidate right, page still served the parent's title. No error, no log.
+
+   So: both branches must call the shared helper, and the model-group render
+   must actually pass what it computed to the view. A branch that resolves a
+   landing and then forgets to render it is the same silent failure wearing a
+   different hat. */
+console.log('\n-- reachability: BOTH render paths resolve a landing --');
+{
+  const mgStart = ctrl.indexOf("category.display_mode === 'model-group'");
+  const mgEnd   = ctrl.indexOf("displayMode:  'model-group'");
+  check(mgStart > 0 && mgEnd > mgStart, 'the model-group branch was located');
+
+  const mgBody  = ctrl.slice(mgStart, mgEnd);
+  const tail    = ctrl.slice(mgEnd);
+
+  check(/filterLanding\.resolve\(/.test(mgBody),
+        'the model-group branch resolves a landing before it returns');
+  check(/filterLanding\.resolve\(/.test(tail),
+        'the product path resolves a landing too');
+
+  // Exactly two call sites: one per path. A third means a third path appeared
+  // and nobody checked whether it needs one.
+  const calls = (ctrl.match(/filterLanding\.resolve\(/g) || []).length;
+  check(calls === 2, `filterLanding.resolve is called once per render path (found ${calls})`);
+
+  // The model-group render must hand it to the view, not just compute it.
+  const mgRender = ctrl.slice(mgEnd - 600, mgEnd + 900);
+  check(/landing:\s*mgLanding/.test(mgRender),
+        'the model-group render passes landing to the template');
+  check(/canonicalUrl:\s*mgEffectiveCanonical/.test(mgRender),
+        'the model-group render self-canonicalises when promoted');
+  check(/pageTitle:\s*mgLanding/.test(mgRender),
+        'the model-group render uses the landing title when promoted');
+
+  // No second definition of the rule. Duplicating it is the saleRule.js
+  // mistake: two copies that agree until one is edited.
+  check(!/filterLandingPages\.lookup\(/.test(mgBody),
+        'the model-group branch does not re-implement the lookup');
+}
+
 /* ───────────── 4. the promotion LOGIC, executed ───────────── */
 console.log('\n-- promotion logic (real code, lifted and run) --');
 {
@@ -183,6 +242,13 @@ console.log('\n-- promotion logic (real code, lifted and run) --');
     const run = o => {
       const c = {
         filterLandingPages: LAND,
+        /* The lifted block now delegates to the shared helper (2026-12-28),
+           so the helper has to be in the sandbox or the block throws rather
+           than returning a verdict — same shape of failure as the missing
+           `productTypes` stub below. The REAL module is injected, not a
+           fake: stubbing it would mean this harness tests a mock of the
+           decision instead of the decision. */
+        filterLanding: require(path.join(ROOT, 'src/utils/filterLanding')),
         /* `slug` is new: lookup() is keyed by collection first, so the lifted
            block cannot run without knowing which collection it is on.
            Defaulting to bathroom-vanities leaves every case below unchanged. */
