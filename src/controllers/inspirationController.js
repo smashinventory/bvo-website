@@ -19,6 +19,29 @@ const sd         = require('../utils/structuredData');
 
 /* ── Category groupings for hub page display ──────────────────── */
 const CATEGORIES = [
+  /* ⚠️ THIS LIST IS THE HUB. A guide that exists in the database but is not
+     named here renders fine at its own URL and appears NOWHERE on /inspiration
+     — orphaned from the one page that links to guides. It still gets into the
+     sitemap, so the failure is silent: the page is indexable and has no
+     internal links pointing at it, which is most of the value gone.
+     Discovered 2026-12-28 when the five expertise guides went live and the hub
+     still showed ten. Add the slug here whenever a guide is seeded. */
+  {
+    /* FIRST on the hub, deliberately. These are the pages that answer "am I
+       about to make an expensive mistake", which is the question behind a
+       $3-5K vanity. The style guides below are browsing; these are deciding. */
+    label: 'Before You Buy',
+    slugs: [
+      'bathroom-vanity-measuring-mistakes',
+      'bathroom-vanity-depth-guide',
+      'real-wood-bathroom-vanity-guide',
+      'bathroom-vanity-top-material-guide',
+      'vanity-faucet-drilling-guide',
+      /* how-to-choose-a-bathroom-vanity and bathroom-vanity-buying-guide
+         belong here by subject but are left in "Buying Guides" below — a
+         slug in two groups renders the same card twice on the hub. */
+    ],
+  },
   {
     label: 'Style Guides',
     slugs: [
