@@ -42,7 +42,8 @@ const MSRP_TO_MAP = 0.66;
    page. Two copies of a demand definition is how the dashboard and the
    marketing page quietly disagree, and nobody cross-checks a marketing page
    against a dashboard. Imported, not redefined. */
-const { SYNC_TYPES, SYNC_TYPES_SQL, DEDUPED_INNER } = require('../utils/jmvDemand');
+const { SYNC_TYPES, SYNC_TYPES_SQL, TRENDS_INNER,
+        ASSEMBLED_TYPES, NOT_A_COMBO, NOT_A_SAMPLE } = require('../utils/jmvDemand');
 
 /* ⚠️ RESTORED 2026-12-28, same day it was deleted by accident. The
    extraction above lifted everything between `const SYNC_TYPES` and the end
@@ -239,9 +240,9 @@ async function dashboard(req, res) {
        ever did. */
     const topCollections = hasDims ? await safeQuery(
       `SELECT gd.collection,
-              SUM(gd.grp_max) AS total_drawdown,
+              SUM(gd.units) AS total_drawdown,
               COUNT(DISTINCT gd.group_number) AS group_count
-       FROM (${DEDUPED_INNER(`AND m.movement_date >= ?`)}) gd
+       FROM (${TRENDS_INNER(`AND m.movement_date >= ?`)}) gd
        WHERE gd.collection IS NOT NULL AND gd.collection <> ''
        GROUP BY gd.collection
        ORDER BY total_drawdown DESC LIMIT 15`,
@@ -250,8 +251,8 @@ async function dashboard(req, res) {
 
     // ── Top finishes ──────────────────────────────────────────────────
     const topFinishes = hasDims ? await safeQuery(
-      `SELECT gd.base_finish, SUM(gd.grp_max) AS total_drawdown
-       FROM (${DEDUPED_INNER(`AND m.movement_date >= ?`)}) gd
+      `SELECT gd.base_finish, SUM(gd.units) AS total_drawdown
+       FROM (${TRENDS_INNER(`AND m.movement_date >= ?`)}) gd
        WHERE gd.base_finish IS NOT NULL
        GROUP BY gd.base_finish
        ORDER BY total_drawdown DESC LIMIT 15`,
@@ -260,8 +261,8 @@ async function dashboard(req, res) {
 
     // ── Top sizes ─────────────────────────────────────────────────────
     const topSizes = hasDims ? await safeQuery(
-      `SELECT gd.size_nominal AS size, SUM(gd.grp_max) AS total_drawdown
-       FROM (${DEDUPED_INNER(`AND m.movement_date >= ?`)}) gd
+      `SELECT gd.size_nominal AS size, SUM(gd.units) AS total_drawdown
+       FROM (${TRENDS_INNER(`AND m.movement_date >= ?`)}) gd
        WHERE gd.size_nominal IS NOT NULL
        GROUP BY gd.size_nominal
        ORDER BY total_drawdown DESC LIMIT 12`,
@@ -270,8 +271,8 @@ async function dashboard(req, res) {
 
     // ── Top themes ────────────────────────────────────────────────────
     const topThemes = hasDims ? await safeQuery(
-      `SELECT gd.theme, SUM(gd.grp_max) AS total_drawdown
-       FROM (${DEDUPED_INNER(`AND m.movement_date >= ?`)}) gd
+      `SELECT gd.theme, SUM(gd.units) AS total_drawdown
+       FROM (${TRENDS_INNER(`AND m.movement_date >= ?`)}) gd
        WHERE gd.theme IS NOT NULL AND gd.theme <> ''
        GROUP BY gd.theme
        ORDER BY total_drawdown DESC LIMIT 10`,
@@ -280,8 +281,8 @@ async function dashboard(req, res) {
 
     // ── Vanity type ───────────────────────────────────────────────────
     const topVanityTypes = hasDims ? await safeQuery(
-      `SELECT gd.vanity_type, SUM(gd.grp_max) AS total_drawdown
-       FROM (${DEDUPED_INNER(`AND m.movement_date >= ?`)}) gd
+      `SELECT gd.vanity_type, SUM(gd.units) AS total_drawdown
+       FROM (${TRENDS_INNER(`AND m.movement_date >= ?`)}) gd
        WHERE gd.vanity_type IS NOT NULL AND gd.vanity_type <> ''
        GROUP BY gd.vanity_type
        ORDER BY total_drawdown DESC LIMIT 8`,
@@ -316,36 +317,42 @@ async function dashboard(req, res) {
        so every group would have collapsed into a single band. The aggregate
        was not merely illegal, it was not what was meant.
 
-       FIX: band each inner row by its own grp_map in a subquery, THEN sum.
-       The inner query is unchanged — its per-(date, group) dedup was correct.
+       FIX: band each inner row by its own price in a subquery, THEN sum.
 
-       Verified against production data before committing: 7 bands,
-       $5K–$7K leading at 1206, then $2K–$3K at 538. */
+       REBASED 2026-12-28 onto the TRENDS basis. The inner query used to
+       collapse to one row per (date, group_number) and take MAX(map_price)
+       as the group's "representative" price. group_number is JM's SERIES
+       code, so that was asking a 309-SKU family spanning 7 sizes to pick one
+       price — the most expensive one — and banding the whole family there.
+       Every series was being banded by its largest member.
+
+       Now each SKU carries its own price into its own band, which is what
+       "price band velocity" was always supposed to mean, and combos and
+       samples are excluded the same way as everywhere else on this page. */
     const priceBandsFallback = hasDims ? await safeQuery(
-      `SELECT band AS price_band, SUM(grp_max) AS total_drawdown
+      `SELECT band AS price_band, SUM(units) AS total_drawdown
        FROM (
          SELECT
            CASE
-             WHEN gd.grp_map IS NULL THEN 'Unknown'
-             WHEN gd.grp_map < 2000  THEN 'Under $2K'
-             WHEN gd.grp_map < 3000  THEN '$2K–$3K'
-             WHEN gd.grp_map < 4000  THEN '$3K–$4K'
-             WHEN gd.grp_map < 5000  THEN '$4K–$5K'
-             WHEN gd.grp_map < 7000  THEN '$5K–$7K'
+             WHEN gd.map_price IS NULL THEN 'Unknown'
+             WHEN gd.map_price < 2000  THEN 'Under $2K'
+             WHEN gd.map_price < 3000  THEN '$2K–$3K'
+             WHEN gd.map_price < 4000  THEN '$3K–$4K'
+             WHEN gd.map_price < 5000  THEN '$4K–$5K'
+             WHEN gd.map_price < 7000  THEN '$5K–$7K'
              ELSE '$7K+'
            END AS band,
-           gd.grp_max
+           gd.units
          FROM (
-           SELECT m.movement_date, d.group_number,
-                  MAX(m.demand_min)     AS grp_max,
-                  MAX(s.map_price)      AS grp_map
+           SELECT m.demand_min AS units, s.map_price
            FROM jmv_daily_movement m
-           JOIN jmv_dimensions d USING (sku)
+           JOIN jmv_dimensions d ON d.sku = m.sku
            LEFT JOIN jmv_snapshots s ON s.sku = m.sku AND s.snapshot_date = ?
            WHERE m.is_valid = 1 AND m.demand_min > 0
              AND d.product_type IN (${SYNC_TYPES_SQL})
+             AND ${NOT_A_COMBO}
+             AND ${NOT_A_SAMPLE}
              AND m.movement_date >= ?
-           GROUP BY m.movement_date, d.group_number
          ) gd
        ) b
        GROUP BY band
@@ -356,8 +363,8 @@ async function dashboard(req, res) {
     // ── Size × Finish heatmap (top 10 sizes × top 12 finishes) ───────
     const heatmapRaw = hasDims ? await safeQuery(
       `SELECT gd.size_nominal AS size, gd.base_finish,
-              SUM(gd.grp_max) AS drawdown
-       FROM (${DEDUPED_INNER(`AND m.movement_date >= ?`)}) gd
+              SUM(gd.units) AS drawdown
+       FROM (${TRENDS_INNER(`AND m.movement_date >= ?`)}) gd
        WHERE gd.size_nominal IS NOT NULL AND gd.base_finish IS NOT NULL
        GROUP BY gd.size_nominal, gd.base_finish
        ORDER BY drawdown DESC`,
@@ -410,19 +417,25 @@ async function dashboard(req, res) {
 
        The inner query carries collection through now, so there is nothing to
        re-join. Collection-less rows are excluded for the same reason as
-       every other dimensional chart: this axis is collections. */
+       every other dimensional chart: this axis is collections.
+
+       REBASED 2026-12-28 onto the TRENDS basis — the per-(date, group)
+       collapse is gone. A mirror is never an assembly, so there was no
+       double-count for it to prevent; all it did was reduce a whole series
+       to its single largest daily movement. One SKU, one quantity now.
+       Mirrors are not in SYNC_TYPES and carry no top_finish, so the combo
+       and sample predicates are not needed here. */
     const topMirrors = hasDims ? await safeQuery(
-      `SELECT gm.collection, SUM(gm.grp_max) AS total_drawdown,
+      `SELECT gm.collection, SUM(gm.units) AS total_drawdown,
               COUNT(DISTINCT gm.group_number) AS group_count
        FROM (
          SELECT m.movement_date, d.group_number, d.collection,
-                MAX(m.demand_min) AS grp_max
+                m.demand_min AS units
          FROM jmv_daily_movement m
-         JOIN jmv_dimensions d USING (sku)
+         JOIN jmv_dimensions d ON d.sku = m.sku
          WHERE m.is_valid = 1 AND m.demand_min > 0
            AND d.product_type = 'Mirror'
            AND m.movement_date >= ?
-         GROUP BY m.movement_date, d.group_number, d.collection
        ) gm
        WHERE gm.collection IS NOT NULL AND gm.collection <> ''
        GROUP BY gm.collection
@@ -1172,14 +1185,15 @@ async function getFinancials(req, res) {
 
        This also picks up, with no allow-list, the 13 Vanity-typed SKUs
        that are really cabinets (533-V20-GW-BNK et al): their trailing
-       token is a hardware finish, so they carry no top_finish. */
-    const ASSEMBLED_TYPES = ['Vanity', 'Console', 'Countertop Unit',
-                             'Storage Cabinet', 'Drawer Unit'];
-    const AT_SQL = ASSEMBLED_TYPES.map(t => `'${t.replace(/'/g, "''")}'`).join(',');
-    const NOT_A_COMBO =
-      `NOT (d.top_finish IS NOT NULL AND d.top_finish <> '' AND d.product_type IN (${AT_SQL}))`;
+       token is a hardware finish, so they carry no top_finish.
 
-    const NOT_A_SAMPLE = `(d.product_type NOT LIKE 'Sample - %')`;
+       MOVED 2026-12-28 to src/utils/jmvDemand.js. This function used to
+       declare ASSEMBLED_TYPES / NOT_A_COMBO / NOT_A_SAMPLE locally. The
+       trends charts now apply the same three, so a second copy here would
+       be two definitions of "what a combo is" that could silently drift —
+       and the financials page and the dashboard would then disagree about
+       what they are counting. One definition, imported at the top of this
+       file, used by both. A gate asserts there is no local redeclaration. */
 
     // Scope: narrow is Cabinet+Top; "all" is every type, combos and samples
     // still excluded by the two predicates above.

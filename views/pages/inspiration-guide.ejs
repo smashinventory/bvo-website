@@ -169,9 +169,18 @@
             <figure class="bvo-demand" role="group" aria-labelledby="bvo-demand-cap">
               <figcaption id="bvo-demand-cap" class="bvo-demand__cap">
                 <strong>What is moving right now</strong>
-                <span>Finishes ranked by units moving across the collections we
-                carry, last <%= demandPanel.days %> days. Based on our own
-                sources and updated automatically.</span>
+                <%# SHARE, NEVER UNITS — owner decision 2026-12-28. The raw
+                    counts are James Martin's warehouse drawdown across all
+                    their dealers; publishing them tells every competitor
+                    what JM is shipping. finishDemand() no longer returns a
+                    units field at all, so this template could not print one
+                    if it tried. See src/utils/jmvDemand.js. %>
+                <span>Each finish's share of all finish movement across the
+                collections we carry, last <%= demandPanel.days %> days. These
+                <%= demandPanel.rows.length %> account for
+                <%= demandPanel.coverage %>% of it; the rest is spread across
+                finishes that move in smaller numbers. Based on our own sources
+                and updated automatically.</span>
               </figcaption>
               <ol class="bvo-demand__list">
                 <% demandPanel.rows.forEach(function (r, i) { %>
@@ -181,7 +190,7 @@
                       <%# Inline width is the datum itself, so it cannot live in a stylesheet. %>
                       <span class="bvo-demand__bar" style="width:<%= r.pct %>%"></span>
                     </span>
-                    <span class="bvo-demand__val"><%= r.units.toLocaleString('en-US') %></span>
+                    <span class="bvo-demand__val"><%= r.share.toFixed(1) %>%</span>
                   </li>
                 <% }); %>
               </ol>

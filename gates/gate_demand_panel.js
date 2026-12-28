@@ -38,22 +38,81 @@ const util  = read('src/utils/jmvDemand.js');
 const admin = read('src/controllers/jmvReportsController.js');
 const insp  = read('src/controllers/inspirationController.js');
 
-check(/module\.exports = \{[^}]*DEDUPED_INNER/.test(util),
-      'jmvDemand exports DEDUPED_INNER');
+check(/module\.exports = \{[\s\S]*?TRENDS_INNER/.test(util),
+      'jmvDemand exports TRENDS_INNER');
 check(/require\(['"]\.\.\/utils\/jmvDemand['"]\)/.test(admin),
       'the admin dashboard imports it rather than defining its own');
-check(!/^const DEDUPED_INNER = /m.test(admin),
-      'the admin dashboard no longer defines DEDUPED_INNER locally');
 check(/require\(['"]\.\.\/utils\/jmvDemand['"]\)/.test(insp),
       'the public guide controller imports it too');
 
-/* The dedupe is the whole reason the number is trustworthy: one vanity is
-   several SKUs sharing a group_number, and summing raw rows double-counts.
-   Losing MAX(...) per group would inflate every public figure. */
-check(/MAX\(m\.demand_min\) AS grp_max/.test(util),
-      'the group dedupe (MAX per group) is still in the fragment');
+/* ── THE BASIS, REWRITTEN 2026-12-28 ──────────────────────────────
+   This gate used to assert the OPPOSITE of what it asserts now, and the
+   reason is worth keeping where the next person will read it.
+
+   It demanded `MAX(m.demand_min) AS grp_max`, on the stated grounds that
+   "one vanity is several SKUs sharing a group_number, and summing raw rows
+   double-counts". Both halves were false, and getFinancials had already
+   proved so on 2026-09-10: group_number is JM's SERIES code (group 157 is
+   309 SKUs across 7 sizes), and ZERO of 71 groups hold both a Cabinet and
+   a Top, so there was no within-group duplication to collapse.
+
+   A gate that enforces the wrong rule is worse than no gate — it defends
+   the bug. The real duplication is the combo SKU, whose quantity is
+   min(base, top), and the fix is a predicate. These checks enforce that. */
+check(!/MAX\(m\.demand_min\)/.test(util),
+      'the group pivot is GONE from the shared fragment');
+check(/m\.demand_min AS units/.test(util),
+      'one SKU, one quantity — demand_min is carried through unaggregated');
+check(!/GROUP BY/.test(util.slice(util.indexOf('const TRENDS_INNER'),
+                                  util.indexOf('function cutoffFor'))),
+      'TRENDS_INNER has no GROUP BY at all');
+check(/AND \$\{NOT_A_COMBO\}/.test(util) && /AND \$\{NOT_A_SAMPLE\}/.test(util),
+      'TRENDS_INNER applies both the combo and sample predicates');
 check(/m\.is_valid = 1/.test(util),
       'invalid movement rows are still excluded');
+
+/* ── ONE definition of "what a combo is" ──────────────────────────
+   getFinancials and the trends charts must agree, or the financials page
+   and the dashboard will disagree about what they are counting. The
+   controller declaring its own copy is exactly how that drift starts. */
+check(/module\.exports = \{[\s\S]*?NOT_A_COMBO/.test(util),
+      'jmvDemand exports NOT_A_COMBO');
+check(!/^\s*const (ASSEMBLED_TYPES|NOT_A_COMBO|NOT_A_SAMPLE) =/m.test(admin),
+      'the controller does not redeclare the combo rule locally');
+check(/NOT_A_COMBO/.test(admin) && /getFinancials/.test(admin),
+      'the controller uses the imported rule');
+
+/* No executable remnant of the old basis. Comments may discuss it — that
+   is the point of the comments — so only real code is checked. */
+const adminCode = admin.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const utilCode  = util .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+check(!/grp_max|DEDUPED_INNER/.test(adminCode + utilCode),
+      'no grp_max or DEDUPED_INNER survives in executable code');
+
+/* ── 1a. NO ABSOLUTE UNITS REACH THE PUBLIC PAGE ──────────────────
+   Owner decision 2026-12-28. The unit counts are James Martin's warehouse
+   drawdown across all their dealers. Publishing them hands a competitor a
+   running read on JM's volume, for no benefit BVO does not already get
+   from the share. The defence is structural, not cosmetic: the row object
+   carries no units field, so the template cannot print one by accident.
+
+   The denominator is every finish in the window, not the twelve shown. If
+   the shares summed to 100%, one known absolute would let anyone invert
+   the whole chart. These checks enforce both halves. */
+console.log('\n-- no absolute units on the public page --');
+const fdBody = util.slice(util.indexOf('async function finishDemand'));
+check(!/\bunits:\s/.test(fdBody),
+      'finishDemand returns no units field on the row');
+check(/share:\s*Math\.round\(\(Number\(r\.units\) \/ total\)/.test(fdBody),
+      'share is computed against the full-window total');
+check(!/LIMIT \?/.test(fdBody),
+      'the query is NOT limited — the tail must be in the denominator');
+check(/rows\.slice\(0, Number\(limit\)/.test(fdBody),
+      'the limit is applied after the total, in JS');
+check(/r\.share\.toFixed\(1\)/.test(read('views/pages/inspiration-guide.ejs')),
+      'the view prints share, to one decimal');
+check(!/r\.units/.test(read('views/pages/inspiration-guide.ejs')),
+      'the view references no units field at all');
 
 /* ── 2. the panel fails quiet ─────────────────────────────────── */
 console.log('\n-- failure behaviour --');
