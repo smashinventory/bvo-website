@@ -831,6 +831,14 @@ app.use((req, res, next) => {
   const isPreview = req.query.te_preview === '1' && req.session.isAdmin && req.session.tePreviewSettings;
   res.locals.settings    = isPreview ? req.session.tePreviewSettings : themeSettings.get();
   res.locals.isTePreview = !!isPreview;
+  /* The canonical base URL, for templates that must emit an ABSOLUTE URL.
+     Added 2026-12-28 for og:image, which was shipping a relative path —
+     Open Graph requires absolute, crawlers do not resolve against the page,
+     so the share image may never have loaded for some scrapers.
+     Views had no access to siteUrl.js at all before this; the alternative
+     was a host literal in a template, which gate_cutover_config forbids
+     and which is the exact disagreement siteUrl.js exists to prevent. */
+  res.locals.siteBase = require('./utils/siteUrl').base();
   /* The DEFAULTS, alongside the merged settings. A Default/Manual switch in
      the OFF position has to render the DEFAULT value, and a template cannot
      recover it from res.locals.settings: that object is

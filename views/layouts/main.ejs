@@ -69,7 +69,17 @@ const _pageTitle = typeof pageTitle !== 'undefined' && pageTitle
                  ? pageTitle : (_seo.home_title || 'BathroomVanitiesOutlet.com');
 const _metaDesc  = typeof metaDesc !== 'undefined' && metaDesc
                  ? metaDesc : (_seo.home_description || '');
-const _ogImg     = _seo.og_image || '/images/og-default.jpg';
+/* og:image MUST be absolute — Open Graph does not resolve a relative path
+   against the page, so `/images/uploads/x.png` is simply not fetched by
+   most scrapers. This shipped relative from the start; the stored setting
+   is a path because the admin image picker writes one, so the base is
+   added here rather than changing what is stored.
+   An already-absolute value (a CDN URL, say) is passed through untouched. */
+const _ogImgRaw  = _seo.og_image || '/images/og-default.jpg';
+const _ogImg     = /^https?:\/\//i.test(_ogImgRaw)
+                 ? _ogImgRaw
+                 : (typeof siteBase !== 'undefined' && siteBase ? siteBase : '')
+                   + (_ogImgRaw.startsWith('/') ? _ogImgRaw : '/' + _ogImgRaw);
 const _ogTitle   = (typeof ogTitle !== 'undefined' && ogTitle) ? ogTitle : (_seo.og_title || _pageTitle);
 const _ogDesc    = (typeof ogDesc  !== 'undefined' && ogDesc)  ? ogDesc  : (_seo.og_description || _metaDesc);
 const _siteName  = (settings && settings.global) ? (settings.global.site_name || 'BathroomVanitiesOutlet.com') : 'BathroomVanitiesOutlet.com';
