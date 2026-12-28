@@ -142,36 +142,22 @@ function resolveDoc(stored) {
 }
 exports._resolveDoc = resolveDoc;
 
-/* Images and PDFs only. A business card is a photo or a scan; anything
-   else is either a mistake or an attempt. */
-const ALLOWED_EXT  = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.pdf']);
-const ALLOWED_MIME = new Set([
-  'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf',
-]);
+/* ⚠️ UPLOAD HANDLING MOVED OUT — TASK #464, 2026-12-27.
+   What used to be here was multer.diskStorage plus an extension+mimetype
+   fileFilter. Both of those values are supplied by the client, so the filter
+   stopped honest mistakes and nothing else, and diskStorage wrote the bytes
+   before anything had looked at them.
 
-const _storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, docsDir()),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    /* ⚠️ RANDOM, NOT THE ORIGINAL NAME. Two reasons: the uploaded name can
-       carry a path traversal or a second extension, and a predictable name
-       would make these documents guessable even behind the admin route. */
-    cb(null, `trade-${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`);
-  },
-});
+   src/utils/tradeUploads.js now takes the upload into MEMORY, decides on the
+   BYTES via a magic-byte sniff, and re-encodes every accepted image through
+   sharp — the same control the design-session photo upload uses, imported
+   rather than copied so the two cannot drift.
 
-const _upload = multer({
-  storage: _storage,
-  limits: { fileSize: 10 * 1024 * 1024, files: 2 },
-  fileFilter: (req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    /* BOTH extension and mimetype. The mimetype is client-supplied and can
-       be forged; the extension is what the filesystem and any later viewer
-       act on. Requiring both means a forged header alone is not enough. */
-    if (ALLOWED_EXT.has(ext) && ALLOWED_MIME.has(file.mimetype)) return cb(null, true);
-    cb(new Error('Only JPG, PNG, WEBP, HEIC or PDF files are accepted.'));
-  },
-});
+   PDF IS NO LONGER ACCEPTED (owner decision). Nothing re-encodes a PDF.
+   Applicants with a PDF certificate screenshot it. ⚠️ This is about what is
+   ACCEPTED — the admin viewer below still SERVES .pdf, because applications
+   submitted before this change have PDFs on disk. */
+const tradeUploads = require('../utils/tradeUploads');
 
 /* Every status the admin queue can show. Exported so the view renders the
    tabs from one list and a gate can check the controller agrees with it. */
@@ -182,15 +168,8 @@ exports._QUEUE_STATUSES = QUEUE_STATUSES;
    Same storage, limits and filter as the public form — one definition of
    what an acceptable document is, so the admin path cannot accept
    something the applicant path would have rejected. */
-exports.replaceDocMiddleware = _upload.fields([
-  { name: 'card',   maxCount: 1 },
-  { name: 'resale', maxCount: 1 },
-]);
-
-exports.uploadMiddleware = _upload.fields([
-  { name: 'card_doc',   maxCount: 1 },
-  { name: 'resale_doc', maxCount: 1 },
-]);
+exports.replaceDocMiddleware = tradeUploads.replaceDocMiddleware;
+exports.uploadMiddleware     = tradeUploads.uploadMiddleware;
 
 /* ── GET /trade/apply ──────────────────────────────────────────── */
 exports.applyPage = async (req, res, next) => {
@@ -222,15 +201,32 @@ exports.applyPage = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-/** Remove a file that was accepted by multer before validation rejected the
- *  submission. Without this, a failed application still leaves personal
- *  documents on disk with no row pointing at them and no retention clock. */
+/** Remove a file that was accepted before validation rejected the submission.
+ *  Without this, a failed application leaves personal documents on disk with
+ *  no row pointing at them and no retention clock.
+ *
+ *  ⚠️ MOSTLY REDUNDANT SINCE #464, AND KEPT ANYWAY. Uploads are now held in
+ *  memory and only written AFTER validation passes, so on the ordinary
+ *  rejection path there is nothing on disk to remove. The guard on f.path
+ *  makes that case a no-op instead of a TypeError. It stays because a future
+ *  edit that reintroduces an early write should not also have to remember to
+ *  reintroduce the cleanup. */
 function discard(files) {
   if (!files) return;
   for (const key of Object.keys(files)) {
     for (const f of files[key] || []) {
-      fs.unlink(f.path, () => {});
+      if (f && f.path) fs.unlink(f.path, () => {});
     }
+  }
+}
+
+/** Remove documents this request wrote, when a LATER step fails. Takes the
+ *  generated filenames, not multer objects. */
+function discardWritten(names) {
+  for (const n of names || []) {
+    if (!n) continue;
+    try { fs.unlinkSync(path.join(docsDir(), path.basename(String(n)))); }
+    catch (_e) { /* already gone, or never written */ }
   }
 }
 
@@ -395,6 +391,46 @@ exports.submit = async (req, res, next) => {
     }
 
     const resaleFile = (files.resale_doc || [])[0] || null;
+
+    /* ⚠️ THE DOCUMENTS ARE WRITTEN HERE, AND NOWHERE EARLIER — TASK #464.
+       Everything above this line validated the form against bytes held in
+       memory. Only now, with the submission known good, is anything put on
+       disk, and what lands is sharp's output rather than the applicant's
+       bytes. That ordering is why the rejection paths above no longer have
+       anything to clean up.
+
+       A failure here is NOT silent. Unlike a design-session photo, the
+       business card IS the application — losing it quietly would leave an
+       applicant thinking they had applied with a document we never kept. */
+    if (!tradeUploads.canAcceptUploads()) {
+      /* sharp missing. Refuse rather than store un-re-encoded bytes; that
+         fallback is the exact hole this change closes. */
+      console.error('[trade] sharp unavailable — REFUSING a trade application '
+        + 'rather than storing documents without re-encoding. Run: npm install sharp');
+      req.session.flash = { type: 'error',
+        msg: 'We could not process your documents just now. Please try again in a few minutes.' };
+      return res.redirect('/trade/apply');
+    }
+
+    const { saved: savedDocs, rejected: rejectedDocs } =
+      await tradeUploads.processTradeUploads(files, docsDir(), ['card_doc', 'resale_doc']);
+
+    if (!savedDocs.card_doc) {
+      /* The card either was not a readable image, or was hostile. Do not
+         echo any detail back — the message would be built from
+         attacker-controlled bytes. */
+      discardWritten(Object.values(savedDocs));
+      req.session.flash = { type: 'error',
+        msg: 'That business card could not be read as an image. Please upload a JPG, PNG, WEBP or HEIC photo or screenshot — PDFs are not accepted.' };
+      return res.redirect('/trade/apply');
+    }
+    if (resaleFile && rejectedDocs.includes('resale_doc')) {
+      discardWritten(Object.values(savedDocs));
+      req.session.flash = { type: 'error',
+        msg: 'That resale certificate could not be read as an image. Please upload a JPG, PNG, WEBP or HEIC photo or screenshot — PDFs are not accepted.' };
+      return res.redirect('/trade/apply');
+    }
+
     const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
             || req.socket.remoteAddress || null;
 
@@ -419,9 +455,14 @@ exports.submit = async (req, res, next) => {
            directory that no longer existed and adminDoc answered
            "Refused". The filename plus docsDir() at read time is portable
            across deploys. See resolveDoc(). */
-        path.basename(cardFile.path), cardFile.originalname || null,
+        /* ⚠️ THE NAME WE GENERATED, not multer's — since #464 there is no
+           multer path at all, because nothing is written until the step
+           above. originalname is still the applicant's own filename and is
+           stored only as a human label for the admin queue; it is never
+           used to build a path. */
+        savedDocs.card_doc, cardFile.originalname || null,
         wantsTaxEx, taxId || null,
-        resaleFile ? path.basename(resaleFile.path) : null,
+        savedDocs.resale_doc || null,
         resaleFile ? (resaleFile.originalname || null) : null,
         TERMS_VERSION, ip,
         acceptsMkt,
@@ -743,16 +784,35 @@ exports.adminReplaceDoc = async (req, res, next) => {
       return res.redirect('/admin/trade');
     }
 
+    /* ⚠️ RE-ENCODED HERE TOO — TASK #464. The admin replace path must not
+       be able to store something the applicant path would have refused,
+       or it becomes the way in. Same module, same sniff, same re-encode. */
+    if (!tradeUploads.canAcceptUploads()) {
+      console.error('[trade] sharp unavailable — refusing an admin document replace '
+        + 'rather than storing it without re-encoding. Run: npm install sharp');
+      req.session.flash = { type: 'error',
+        msg: 'Could not process that file just now. Try again shortly.' };
+      return res.redirect('/admin/trade?status=' + (req.body.back_status || 'pending'));
+    }
+
+    const { saved: replaced } =
+      await tradeUploads.processTradeUploads(files, docsDir(), [which]);
+    if (!replaced[which]) {
+      req.session.flash = { type: 'error',
+        msg: 'That file could not be read as an image. JPG, PNG, WEBP or HEIC only — PDFs are no longer accepted.' };
+      return res.redirect('/admin/trade?status=' + (req.body.back_status || 'pending'));
+    }
+
     /* ⚠️ WRITE THE ROW FIRST, THEN DELETE THE OLD FILE. The reverse order
        means a crash between the two leaves the row pointing at a file that
        is already gone. This way the worst case is one orphaned file, which
        is recoverable; a row pointing at nothing is not. */
     await pool().query(
       `UPDATE trade_applications SET ${f.col} = ?, ${f.nameCol} = ? WHERE id = ?`,
-      [path.basename(incoming.path), incoming.originalname || null, id]);
+      [replaced[which], incoming.originalname || null, id]);
 
     const old = rows[0].old;
-    if (old && path.basename(String(old)) !== path.basename(incoming.path)) unlinkDoc(old);
+    if (old && path.basename(String(old)) !== replaced[which]) unlinkDoc(old);
 
     req.session.flash = { type: 'success', msg: `${f.label} replaced.` };
     res.redirect('/admin/trade?status=' + (req.body.back_status || 'pending'));
@@ -952,5 +1012,13 @@ exports.adminDecide = async (req, res, next) => {
 
 module.exports.TERMS_VERSION = TERMS_VERSION;
 module.exports.docsDir = docsDir;
-module.exports.ALLOWED_EXT = ALLOWED_EXT;
-module.exports.ALLOWED_MIME = ALLOWED_MIME;
+/* ⚠️ ALLOWED_EXT / ALLOWED_MIME ARE GONE — TASK #464, 2026-12-27.
+   They were exported for gate_tiers_and_trade to assert on. Both described a
+   filter built from client-supplied values, which is exactly the thing that
+   was replaced: the decision is now made on the BYTES, in
+   src/utils/tradeUploads.js, by sniff() and the sharp re-encode.
+
+   Leaving these two lines in place after deleting the consts would have been
+   a ReferenceError at require time — not a syntax error, so `node --check`
+   passes and the whole storefront fails to boot. Caught before shipping;
+   recording it because the same shape has bitten this file before. */

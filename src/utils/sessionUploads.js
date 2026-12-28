@@ -81,6 +81,17 @@ const BLOCKED_LOADERS = Object.freeze([
   'VipsForeignLoadTiff',    // TIFF
   'VipsForeignLoadVips',    // native .v
   'VipsForeignLoadSvg',     // SVG via librsvg
+  /* ⚠️ PDF ADDED 2026-12-27, TASK #464, AND IT CLOSES A REAL LATENT GAP.
+     Found by a mutation test: widening the sniff to admit %PDF- did NOT
+     make PDFs accepted here, because this libvips build has no PDF loader —
+     so the refusal was accidental rather than enforced. On a host whose
+     libvips IS built with poppler or pdfium, the same sniff change would
+     start rasterising attacker PDFs. Blocking the loader makes the refusal
+     structural instead of a property of how this server happens to be
+     compiled. Neither upload path accepts PDF by policy. */
+  'VipsForeignLoadPdfFile',
+  'VipsForeignLoadPdfBuffer',
+  'VipsForeignLoadPdf',
 ]);
 
 function blockUnusedLoaders(s) {
@@ -158,6 +169,40 @@ const uploadMiddleware = multer({
 }).array('photos', MAX_FILES);
 
 /**
+ * THE LOAD-BEARING DEFENCE, AS ONE FUNCTION.
+ *
+ * Extracted 2026-12-27 so the trade-document upload (task #464) re-encodes
+ * through exactly this code rather than growing a second copy. Two
+ * implementations of a security control is two things to keep in step, and
+ * the one nobody is looking at is the one that rots.
+ *
+ * Decode to pixels, write new bytes. Whatever was appended to, prepended to
+ * or hidden inside the original container does not survive, because the
+ * output is bytes sharp produced rather than bytes the attacker supplied.
+ *
+ * Returns a webp Buffer, or null if the input is not a recognised image, is
+ * hostile, or sharp is unavailable. NEVER throws, and never returns the
+ * input: a null result must be treated as "reject", never as "pass through".
+ */
+async function reencodeToWebp(buf, { width = OUT_WIDTH, quality = OUT_QUALITY } = {}) {
+  if (!Buffer.isBuffer(buf) || buf.length === 0) return null;
+  if (!sniff(buf)) return null;                       // cheap early reject
+  const sharp = getSharp();
+  if (!sharp) return null;                            // no sharp, no images
+  try {
+    return await sharp(buf, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' })
+      .rotate()                                       // honour EXIF, then drop it
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality })
+      .toBuffer();
+  } catch (_err) {
+    /* Malformed, hostile, or a format sharp will not decode. Swallowed on
+       purpose: the error text can echo attacker-controlled bytes. */
+    return null;
+  }
+}
+
+/**
  * Re-encode every supplied buffer and write the results.
  * Returns { saved: [filename], rejected: n }. Never throws on a bad file —
  * a corrupt or hostile upload is a user-visible nuisance, not a 500.
@@ -188,26 +233,20 @@ async function processUploads(files) {
     total += buf.length;
     if (total > MAX_TOTAL_BYTES) { rejected++; continue; }
 
-    if (!sniff(buf)) { rejected++; continue; }          // early reject
+    /* The load-bearing line. Decode -> re-encode, via the shared helper so
+       this path and the trade-document path cannot drift. EXIF (including
+       the GPS coordinates of the customer's home) is dropped, and any
+       payload riding in the container is gone, because the output is
+       freshly written bytes. null means reject — never write the input. */
+    const out = await reencodeToWebp(buf);
+    if (!out) { rejected++; continue; }
 
     try {
-      /* The load-bearing line. Decode -> re-encode. EXIF (including the GPS
-         coordinates of the customer's home) is dropped because nothing asks
-         sharp to keep it, and any payload riding in the container is gone
-         because the output is freshly written bytes. */
-      const out = await sharp(buf, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' })
-        .rotate()                                        // honour EXIF orientation, then discard it
-        .resize({ width: OUT_WIDTH, withoutEnlargement: true })
-        .webp({ quality: OUT_QUALITY })
-        .toBuffer();
-
       const name = `${Date.now().toString(36)}-${crypto.randomBytes(12).toString('hex')}.webp`;
       await fs.promises.writeFile(path.join(UPLOAD_DIR, name), out, { mode: 0o600 });
       saved.push(name);
     } catch (_err) {
-      /* Malformed, hostile, or a format sharp will not decode. Swallowed on
-         purpose: the error text can echo attacker-controlled bytes, and the
-         booking must still succeed without the photo. */
+      /* Disk-side failure only; the booking must still succeed without it. */
       rejected++;
     }
   }
@@ -230,6 +269,9 @@ function resolveStored(name) {
 
 module.exports = {
   uploadMiddleware, processUploads, resolveStored, sniff,
+  /* Shared with src/utils/tradeUploads.js (task #464). One implementation of
+     the re-encode, exercised by two gates. */
+  reencodeToWebp, getSharp,
   UPLOAD_DIR, MAX_FILES, MAX_BYTES, MAX_TOTAL_BYTES, MAX_INPUT_PIXELS,
   BLOCKED_LOADERS,
 };

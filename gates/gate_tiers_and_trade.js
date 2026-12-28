@@ -197,11 +197,38 @@ ok('the upload directory default is outside public/',
    'one missing env var must not publish personal documents');
 ok('the env override is read but the fallback is still private',
    /process\.env\.TRADE_DOCS_PATH/.test(tc));
+/* ⚠️ MOVED 2026-12-27, TASK #464. The name generation now lives in
+   tradeUploads.js along with the rest of the intake, so look there. */
+const tu = R('src/utils/tradeUploads.js');
 ok('filenames are random, not the uploaded name',
-   /crypto\.randomBytes/.test(tc),
+   /crypto\.randomBytes/.test(tu),
    'the client name can carry traversal or a second extension');
-ok('uploads are filtered by BOTH extension and mimetype',
-   /ALLOWED_EXT\.has\(ext\) && ALLOWED_MIME\.has\(file\.mimetype\)/.test(tc));
+/* ⚠️ REPOINTED 2026-12-27, TASK #464. This was:
+       /ALLOWED_EXT\.has\(ext\) && ALLOWED_MIME\.has\(file\.mimetype\)/
+   It asserted a filter built from the file extension and the mimetype —
+   BOTH of which the client supplies. That check rejected honest mistakes
+   and stopped no attacker, so asserting its presence was asserting the
+   wrong thing. It is not weakened here, it is replaced: the decision now
+   happens on the bytes, in src/utils/tradeUploads.js.
+
+   gate_trade_uploads.js is the one that EXECUTES this. These two lines only
+   hold the controller to using that module rather than growing its own. */
+ok('the controller delegates uploads to the hardened module',
+   /require\(['"]\.\.\/utils\/tradeUploads['"]\)/.test(tc),
+   'uploads must not be handled inline again');
+/* ⚠️ COMMENTS BLANKED FIRST. The comment explaining WHY diskStorage is gone
+   naturally contains the word, so a naive search matches the explanation and
+   reports the defect. Same trap gate_jm_zip64 fell into on 2026-12-26. */
+const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+                            .replace(/\/\/[^\n]*/g, '');
+const tcCode = stripComments(tc);
+const tuCode = stripComments(tu);
+ok('no diskStorage left in the trade upload path',
+   !/diskStorage/.test(tcCode) && !/diskStorage/.test(tuCode),
+   'diskStorage writes attacker bytes to disk before anything inspects them');
+ok('the intake holds uploads in memory',
+   /memoryStorage/.test(tu),
+   'nothing untrusted should reach the filesystem un-re-encoded');
 ok('the admin doc route confines paths to the docs directory',
    /resolved\.startsWith\(path\.resolve\(docsDir\(\)\)\)/.test(tc),
    'a hand-edited row must not turn this into an arbitrary file reader');
