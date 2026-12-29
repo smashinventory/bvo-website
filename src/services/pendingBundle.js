@@ -121,9 +121,15 @@ function clearPending(req) {
  * Write a bundle row for a customer. The ONE insert, shared by the
  * signed-in path and the redemption path.
  *
+ * @param {number} customerId
+ * @param {object} row        a normalised bundle
+ * @param {object} [req]      Express request, ONLY for the analytics event
+ *                            below. Optional so a caller without one still
+ *                            saves the bundle — the row is the product, the
+ *                            event is the decoration.
  * @returns {Promise<{ok:boolean, id?:number, error?:string}>}
  */
-async function insert(customerId, row) {
+async function insert(customerId, row, req) {
   if (!customerId) return { ok: false, error: 'sign-in-required' };
   if (!row)        return { ok: false, error: 'empty-bundle' };
 
@@ -139,6 +145,28 @@ async function insert(customerId, row) {
     [customerId, row.cabinet_id, row.top_id, row.mirror_id,
      row.mirror_qty, row.faucet_id, row.faucet_qty]
   );
+
+  /* ⚠️ RECORDED HERE, NOT IN saveBundle. Two paths reach this function —
+     the signed-in POST and the post-sign-in redemption in settle() — and
+     the redemption path is the one the owner reported broken on
+     2026-10-24. Recording in the controller would have counted the first
+     and silently missed the second, which is the exact drift the header
+     of this file exists to prevent.
+
+     AFTER the insert, so a bundle that hit MAX_SAVED or threw is never
+     counted as saved. record() swallows its own errors (see siteEvents),
+     so this cannot turn a successful save into a failed request.
+
+     A saved bundle is the strongest non-purchase intent signal on the
+     site: it requires an account, and the customer has configured a
+     specific cabinet, top, mirror and faucet. */
+  try {
+    require('./siteEvents').record(req, 'save_bundle', {
+      product_id: row.cabinet_id,
+      qty: 1,
+    });
+  } catch (_) { /* analytics must never break a save */ }
+
   return { ok: true, id: r.insertId };
 }
 
@@ -163,7 +191,9 @@ async function settle(req, customerId) {
   clearPending(req);
   if (!customerId) return { ok: false, error: 'sign-in-required' };
   try {
-    return await insert(customerId, row);
+    /* req passed through so the redemption path records its save_bundle
+       event too — see the note inside insert(). */
+    return await insert(customerId, row, req);
   } catch (err) {
     console.error('[pendingBundle.settle] insert failed:', err && err.message);
     return { ok: false, error: 'save-failed' };

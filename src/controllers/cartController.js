@@ -371,6 +371,35 @@ exports.add = async (req, res) => {
      session and goes out on the next page the shopper loads. */
   gaEvents.addToCart(req, { product_id: product_id, name: name, price: pricef, qty: qty });
 
+  /* ── Sample request, as its own signal ──────────────────────────────
+     Added 2026-12-29 for the funnel model (BVO_GOOGLE_ADS_KEYWORD_PLAN
+     §8 / Stage 6). A sample costs the shopper nothing, so it is a weaker
+     signal than a cart add of a real vanity — but it is a strong FURNITURE
+     BUYING signal: nobody orders finish samples for a bathroom they are
+     not about to renovate, and the request carries a shipping address.
+
+     ⚠️ DELIBERATELY FIRES ALONGSIDE add_to_cart, NOT INSTEAD OF IT. A
+     sample IS a cart add and must keep appearing in cart-add counts, or
+     the funnel's first step quietly loses rows. The consequence is that
+     these two events overlap by design: any funnel that sums them is
+     double-counting, and any query comparing them must say which it
+     means. Recorded here, past the same guards, for the same reason the
+     add_to_cart above is. */
+  if (isSample) {
+    siteEvents.record(req, 'sample_request', {
+      product_id: product_id,
+      qty:        qty,
+      /* No value. A free sample has a list price but earns nothing, and
+         putting a dollar figure on it would let it inflate any report
+         that sums value_cents across events. */
+    });
+    gaEvents.queue(req, 'sample_request', {
+      currency: 'USD',
+      value:    0,
+      items:    [{ item_id: String(product_id), item_name: String(name || '').slice(0, 100), quantity: qty }],
+    });
+  }
+
   req.session.save(err => {
     if (err) console.error('[cart/add] session save error:', err.message);
     if (isAjax) return res.json({ ok: true, count: cart.count, subtotal: cart.subtotal });

@@ -1042,7 +1042,7 @@ exports.saveBundle = async (req, res) => {
     /* The SAME insert the post-sign-in redemption uses. Not a copy of it —
        see the header of pendingBundle.js on why two implementations of
        "save a bundle" would drift. */
-    const r = await pendingBundle.insert(customerId, row);
+    const r = await pendingBundle.insert(customerId, row, req);
     if (!r.ok) {
       const status = r.error === 'too-many-saved' ? 429 : 400;
       return res.status(status).json({ ok: false, error: r.error });

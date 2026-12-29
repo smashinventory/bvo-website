@@ -339,3 +339,81 @@
 
   </div>
 </div>
+
+<%/* ── FUNNEL SIGNALS: lp_shop_now / lp_learn_more ──────────────────────
+     Added 2026-12-29 (BVO_GOOGLE_ADS_KEYWORD_PLAN §8, Stage 6).
+
+     WHAT THIS MEASURES AND WHY IT IS NOT ONE EVENT. A nurturing keyword
+     lands someone here, and there are exactly two useful things they can
+     do next: go and shop, or read deeper. Those are NOT the same signal.
+     "Shop now" is movement toward a purchase and belongs on the intent
+     ladder. "Learn more" says the page did its job and the reader wanted
+     more — useful for judging the PAGE, never for judging whether the
+     keyword is worth money. Collapsing them into one "engagement" number
+     would destroy the only distinction that makes either worth having.
+
+     SCOPED TO <main> ON PURPOSE. That covers the body copy links and the
+     showcase button, and EXCLUDES two things that would quietly inflate
+     the numbers: the sidebar's standing "Browse Vanities" button, which
+     is on every guide and says nothing about this one, and the related-
+     guide cards below, which are navigation rather than a response to
+     the argument on the page.
+
+     CLASSIFIED BY DESTINATION, NOT BY A CLASS NAME. Guide bodies are HTML
+     in the `pages` table, edited in admin — a rule that depended on
+     whoever wrote the copy remembering to add a class would be wrong
+     within a month. Where the link GOES is the thing that cannot be
+     forgotten.
+
+     CLIENT-SIDE ONLY, unlike add_to_cart and save_bundle. A click on a
+     link is not a server round trip, so there is nothing to record
+     server-side without inventing a beacon endpoint. The consequence,
+     stated rather than discovered later: ad-blocked visitors' clicks are
+     lost here in a way they are not for the server-recorded events. That
+     is acceptable for a secondary signal and is NOT acceptable for
+     anything that ever becomes a primary conversion.
+
+     NOT GATED ON adOptOut, matching every other GA4 event on this site —
+     GA4 is measurement, and the opt-out governs ADVERTISING tags (see
+     src/services/adPrivacy.js). ⚠️ WHEN THE GOOGLE ADS CONVERSION IS
+     ADDED, ITS HALF MUST BE WRAPPED IN !adOptOut. GA4 and an AW- send
+     are not the same thing just because gtag() sends both. */%>
+<script nonce="<%= cspNonce %>">
+(function () {
+  var main = document.querySelector('main');
+  if (!main) return;
+
+  main.addEventListener('click', function (e) {
+    try {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a || !main.contains(a)) return;
+
+      /* Same-origin paths only. An absolute URL to anywhere else is not a
+         step in our funnel. */
+      var href = a.getAttribute('href') || '';
+      if (href.charAt(0) !== '/') return;
+
+      var name = null;
+      if (a.classList.contains('inspo-shop-all-btn') ||
+          href.indexOf('/collections/') === 0 ||
+          href.indexOf('/products/') === 0) {
+        name = 'lp_shop_now';
+      } else if (href.indexOf('/inspiration/') === 0 &&
+                 href !== window.location.pathname) {
+        name = 'lp_learn_more';
+      }
+      if (!name) return;
+
+      if (typeof gtag === 'function') {
+        gtag('event', name, {
+          /* The guide they were on, not the one they went to — the
+             question is which PAGE produced the click. */
+          page_path:   window.location.pathname,
+          link_url:    href,
+          link_text:   (a.textContent || '').trim().slice(0, 80)
+        });
+      }
+    } catch (_) { /* analytics must never break a link */ }
+  }, true);
+})();
+</script>
