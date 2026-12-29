@@ -74,58 +74,82 @@
 -- ============================================================
 
 -- ── HERO IMAGES (og_image) ───────────────────────────────────
--- Owner, 2026-12-28: "select place holders for now. use your best
--- judgment on relevance." Placeholders, but real photography, chosen by
--- looking at each one rather than by guessing at an index.
+-- Owner, 2026-12-29: "use the most popular vanities in our images. We
+-- have the data and are not using it", then "take options from the top 5
+-- models with a sample of top 3 colors. So we need at least one white
+-- option", then "skip the boston".
 --
--- ⚠️ WHERE THE LIFESTYLE SHOTS ACTUALLY LIVE. This cost an hour, so it is
--- written down. James Martin's room scenes are in the VANITY-WITH-TOP
--- folders, whose SKU is the cabinet SKU plus a top code:
---     330-V30-LNO          cabinet only  -> cutouts and joinery details
---     330-V30-LNO-3EJP     with top      -> the full room-scene set
--- Index 5 is the room scene in every set checked; index 6 is a cutout in
--- every set checked. Do not assume that holds for a set you have not
--- looked at — JM's ordering is theirs, not ours.
+-- ── THE SPREAD THAT RESULTS ──────────────────────────────────
+--   Bristol 30      Bright White          narrow-shallow
+--   Breckenridge 48 Light Natural Oak     brands
+--   Amberly 48      Mid-Century Walnut    cost
+--   Breckenridge 36 Light Natural Oak     JM review  (joinery detail)
+--   Myrrin 60 dbl   Mid-Century Walnut    one-sink-or-two
+--   Brittany 72     Bright White          luxury
+-- Five distinct models. Each of the top three finishes used twice. Two
+-- white options. Breckenridge appears twice because one of those is a
+-- close-up of a drawer box, not a room, so they do not read as a repeat.
 --
--- ⚠️ THE PATHS CANNOT BE DERIVED. Our filenames truncate the finish, and
--- not consistently: "breckenridge-30-light" but "breckenridge-48-light-
--- natural" and "hudson-48-light-natural-oak". A hand-built URL 404s. Read
--- the real srcset off the product page, which is how these were found.
+-- ── WHERE THE RANKING COMES FROM ─────────────────────────────
+-- MODEL rank: /collections/vanity-models orders by SUM(demand_score) DESC
+-- (collectionsController ~line 701). Measured 2026-12-29:
+--   1 Brittany  2 Breckenridge  3 Bristol  4 Myrrin  5 Boston  6 Amberly
+-- SIZE rank: Product.list maps sort 'popularity' to demand_score DESC and
+-- collectionsController defaults to it on long lists, so the first item
+-- on /collections/bathroom-vanities/size/N IS the top seller at N.
+-- COLOUR rank: the customer-facing demand panel —
+--   Mid-Century Walnut 12.2%, Bright White 10.0%, Light Natural Oak 9.4%.
 --
--- ⚠️ EVERY URL IS ON OUR OWN BUNNY PULL ZONE. The farmhouse guide serves
--- its hero from a competitor's CDN; section 7 below fixes that and
--- explains why it matters. These six do not add to that problem, and
--- gate_guides_batch §10 fails the build if one ever does.
+-- ⚠️ TWO SUBSTITUTIONS, BOTH FORCED, BOTH DELIBERATE.
+--   Boston is #5 by model demand and is EXCLUDED on the owner's
+--   instruction. It is also a 20-31.5in console line whose product page
+--   would not resolve a clean image folder, so it could not have been
+--   used reliably anyway. Amberly takes the fifth slot: #6 by model
+--   total but the #1 seller at both 48in and 60in, so it is not a
+--   consolation pick.
+--   Bristol was tried at 72in for the luxury page and dropped: the
+--   157-V72-BW-3WZ set has no room scene at all and indices 6-7 are
+--   404s. Bristol moved to 30in, where it has one, and Brittany 72
+--   Bright White took the luxury slot.
 --
--- ⚠️ SOURCES ARE 2048x2048 SQUARES. The hero crops centred to 16:7 and the
--- share card to 1200x630, so the top and bottom of each room is cut. Fine
--- for a placeholder, worth re-cropping for the final.
+-- ⚠️ EVERY INDEX WAS CHOSEN BY LOOKING. There is no pattern — the room
+-- scene sits at 3 for Bristol 30 and Brittany 72, 5 for Breckenridge 48
+-- and Myrrin 60, 8 for Amberly 48, and the Amberly 60 double has none
+-- before 7. An earlier draft of this file claimed "index 5 is the room
+-- scene in every set checked"; that was true of three Breckenridge sets
+-- and false of almost everything else. Build a contact sheet.
+--
+-- ⚠️ PATHS CANNOT BE DERIVED. Filenames truncate the finish and do it
+-- inconsistently ("amberly-48-mid-century-walnut" but
+-- "myrrin-60-mid-century-walnut" and "amberly-60-mid-century"). Read the
+-- srcset off the product page. Room scenes are only in the
+-- vanity-WITH-TOP folders (cabinet SKU + top code), never cabinet-only.
+--
+-- ⚠️ RE-MEASURE BEFORE REUSING. demand_score moves; a ranking taken in
+-- December is stale by spring.
+--
+-- ⚠️ ALL ON OUR OWN BUNNY ZONE; gate_guides_batch section 10 fails the
+-- build if any page here ever points outside it. Section 7 below
+-- repoints the farmhouse guide off a competitor's CDN.
+--
+-- ⚠️ 2048x2048 SOURCES crop centred to 16:7. Check the Myrrin 60 double
+-- especially: a centred crop can cut the two mirrors that are the entire
+-- reason that image is on that page.
 --
 -- Why each one:
---   narrow-shallow-bathroom-vanity-guide
---     Breckenridge 30 in a real bathroom. The smallest width we stock,
---     shown in a room rather than floating on white — which is the whole
---     subject of the page.
---   best-bathroom-vanity-brands
---     Hudson 48 with its drawers open. The page sorts the market by how
---     cabinets are built, and this is the only frame in the set where you
---     can see inside one.
---   bathroom-vanity-cost-guide
---     Breckenridge 48, a mid-width painted single in a finished bathroom
---     — the middle of every range the page quotes.
---   james-martin-vanities-review
---     THE BEST MATCH IN THE BATCH, and the one that is NOT a room scene.
---     An open drawer with the dovetails visible. The page answers "are
---     they good quality"; this is that answer before a word is read. A
---     prettier room shot here would be a worse hero.
---   one-sink-or-two
---     A 60-inch double with both mirrors in frame. The exact cabinet the
---     page argues against at that width, so the reader sees the thing
---     being discussed.
---   luxury-bathroom-vanity
---     Brookfield 72 in Pecan, full room, freestanding tub. Six feet of
---     framed door in a finished space is the most premium-reading frame
---     available to us.
+--   narrow-shallow — Bristol 30 Bright White, model #3, smallest width
+--     we sell, shot in a room. The page is about tight bathrooms.
+--   brands — Breckenridge 48 Light Natural Oak, model #2. The page sorts
+--     the market by how cabinets are built.
+--   cost — Amberly 48 Mid-Century Walnut: #1 seller at 48in in the #1
+--     finish, a mid-width single in the middle of every range quoted.
+--   james-martin-vanities-review — THE EXCEPTION. Not a room scene: an
+--     open drawer with the dovetails visible. The page answers "are they
+--     good quality" and that photograph is the answer. Relevance beats
+--     rank here.
+--   one-sink-or-two — Myrrin 60 DOUBLE, both mirrors and both basins in
+--     frame. The page argues against a double at that width; show it.
+--   luxury — Brittany 72 Bright White, the #1 model at the largest size.
 --
 -- ── AUTHOR ───────────────────────────────────────────────────
 -- Owner instruction 2026-12-28: "please add me as the author for now."
@@ -209,7 +233,7 @@ VALUES
 </div>',
  'Narrow Bathroom Vanity & Shallow Depths: What Fits | BVO',
  'A narrow bathroom vanity is a width problem and a shallow one is a depth problem. What 16, 18 and 19-inch depths actually cost you, the clearances to check first, and what to give up when it will not all fit.',
- 'https://images.bathroomvanitiesoutlet.com/330-V30-LNO-3EJP/bathroom-vanities-breckenridge-30-light-330-v30-lno-3ejp-5.webp?width=1600',
+ 'https://images.bathroomvanitiesoutlet.com/157-V30-BW-3WZ/bathroom-vanities-bristol-30-bright-white-157-v30-bw-3wz-3.webp?width=1600',
  1, 16, 'inspiration', @author_id);
 
 -- ════════════════════════════════════════════════════════════
@@ -276,7 +300,7 @@ VALUES
 </div>',
  'Which Bathroom Vanity Brand Is Worth It? | BVO',
  'Which bathroom vanity brand is worth it? Four kinds of vanity, four price points, four standards of construction. What separates good from bad inside each category, and how to tell which one you are actually buying.',
- 'https://images.bathroomvanitiesoutlet.com/435-V48-LNO-3WZ/bathroom-vanities-hudson-48-light-natural-oak-435-v48-lno-3wz-5.webp?width=1600',
+ 'https://images.bathroomvanitiesoutlet.com/330-V48-LNO-3WZ/bathroom-vanities-breckenridge-48-light-natural-330-v48-lno-3wz-5.webp?width=1600',
  1, 17, 'inspiration', @author_id);
 
 -- ════════════════════════════════════════════════════════════
@@ -351,7 +375,7 @@ VALUES
 </div>',
  'What a Bathroom Vanity Should Cost in 2027 | BVO',
  'Bathroom vanity prices by size, what actually drives the cost, and the freight, faucet and installation costs that are not on the price tag. Honest ranges, not one brand.',
- 'https://images.bathroomvanitiesoutlet.com/330-V48-LNO-3WZ/bathroom-vanities-breckenridge-48-light-natural-330-v48-lno-3wz-5.webp?width=1600',
+ 'https://images.bathroomvanitiesoutlet.com/670-V48-WLT-3WZ/bathroom-vanities-amberly-48-mid-century-walnut-670-v48-wlt-3wz-8.webp?width=1600',
  1, 18, 'inspiration', @author_id);
 
 -- ════════════════════════════════════════════════════════════
@@ -479,7 +503,7 @@ VALUES
 </div>',
  'One Sink or Two? Honest Advice at 60 and 72 Inches | BVO',
  'Two bowls is not automatically the upgrade. The counter arithmetic at 60 versus 72 inches, when a second bowl earns its place, and what it really costs to plumb.',
- 'https://images.bathroomvanitiesoutlet.com/330-V60D-LNO-3WZ/bathroom-vanities-breckenridge-60-light-330-v60d-lno-3wz-5.webp?width=1600',
+ 'https://images.bathroomvanitiesoutlet.com/485-V60D-WLT-3WZ/bathroom-vanities-myrrin-60-mid-century-walnut-485-v60d-wlt-3wz-5.webp?width=1600',
  1, 20, 'inspiration', @author_id);
 
 -- ════════════════════════════════════════════════════════════
@@ -552,7 +576,7 @@ VALUES
 </div>',
  'Luxury Bathroom Vanity | Furniture Grade | BVO',
  'Every luxury bathroom vanity we sell is built on a solid wood frame with dovetail drawers, furniture-grade plywood panels and natural stone tops. From around $3,000.',
- 'https://images.bathroomvanitiesoutlet.com/547-V72-PCN-3EJP/bathroom-vanities-brookfield-72-pecan-547-v72-pcn-3ejp-5.webp?width=1600',
+ 'https://images.bathroomvanitiesoutlet.com/655-V72-BW-3WZ/bathroom-vanities-brittany-72-bright-white-655-v72-bw-3wz-3.webp?width=1600',
  1, 96, 'inspiration', NULL);
 
 -- ── Verify 1: all six rows landed ────────────────────────────
