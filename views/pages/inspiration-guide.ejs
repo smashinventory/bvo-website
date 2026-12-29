@@ -213,12 +213,31 @@
 
         <%/* ── Product showcase ─────────────────────────────────── */%>
         <% if (shopProducts && shopProducts.length) { %>
+        <%/* ── Grid width ───────────────────────────────────────────
+             .inspo-shop-grid in site3.css is a hard repeat(4,1fr), which is
+             right for the 4-product default. A 9-product strip in a 4-wide
+             grid is 4+4+1 — one orphan card on the last row, which reads as
+             a loading failure rather than a selection.
+
+             This is an inline <style nonce> rather than a site3.css rule for
+             the same reason as the objection block: site3.css is shared by 50
+             guides and every edit to it raises the cache-buster question
+             across every view that links it. The rule below cannot reach any
+             page but this one, because the class it targets is only emitted
+             when shopProducts.length is a multiple of 3 and over 4. */%>
+        <% const _grid3 = shopProducts.length > 4 && shopProducts.length % 3 === 0; %>
+        <% if (_grid3) { %>
+        <style nonce="<%= cspNonce %>">
+          .inspo-shop-grid--3up{grid-template-columns:repeat(3,1fr)}
+          @media (max-width:860px){.inspo-shop-grid--3up{grid-template-columns:repeat(2,1fr)}}
+        </style>
+        <% } %>
         <section class="inspo-shop-showcase" aria-label="Shop <%= shopLabel %> vanities">
           <div class="inspo-shop-showcase-header">
             <span class="inspo-eyebrow">Shop the Look</span>
             <h2 class="inspo-shop-showcase-title"><%= shopLabel %> Bathroom Vanities</h2>
           </div>
-          <div class="inspo-shop-grid">
+          <div class="inspo-shop-grid<%= _grid3 ? ' inspo-shop-grid--3up' : '' %>">
             <% shopProducts.forEach(function(p) { %>
             <a href="/products/<%= p.slug %>" class="inspo-shop-card">
               <div class="inspo-shop-card-img-wrap">
@@ -246,7 +265,12 @@
           </div>
           <div class="inspo-shop-showcase-footer">
             <a href="<%= shopCollectionUrl %>" class="inspo-shop-all-btn">
-              View All <%= shopLabel %> Vanities
+              <%/* shopAllLabel is set only for slugs in _SHOWCASE_OVERRIDES.
+                   Undefined everywhere else, so the other 49 guides keep the
+                   wording they shipped with. */%>
+              <%= (typeof shopAllLabel !== 'undefined' && shopAllLabel)
+                    ? shopAllLabel
+                    : ('View All ' + shopLabel + ' Vanities') %>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
             </a>
           </div>

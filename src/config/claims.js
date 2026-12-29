@@ -18,6 +18,23 @@
  *                     THE GATE FAILS ON THESE.
  *   'puffery'       — subjective praise, not a factual claim. Needs no receipt,
  *                     and the gate does not count it as unreceipted. See below.
+ *   'drafted'       — written, NOT live, and waiting on someone to verify it.
+ *                     Reported loudly every run; does not fail the gate.
+ *
+ * ⚠️ WHY 'drafted' EXISTS. Added 2026-12-28. The owner's workflow for the
+ * guide batch was "build out all the guides and lps… I will read through and
+ * ask for edits then we will push them all at once." That produces a real state
+ * this register could not express: copy written, figures not yet checked,
+ * nothing live. The only honest status available was 'unsubstantiated', which
+ * blocks — and because blocking() ignores `published`, parking one unconfirmed
+ * price range there turned the gate RED for every unrelated push until it was
+ * resolved. A gate that is red for a reason nobody can act on today is a gate
+ * people start passing with --force.
+ *
+ * 'drafted' is NOT a parking space for a claim that is live. The rule is
+ * mechanical: if the surface is published, the status cannot be 'drafted'.
+ * The gate asserts exactly that, so the state cannot be used to smuggle an
+ * unverified claim onto a customer-facing page.
  *
  * ⚠️ PUFFERY IS NOT A CLAIM, AND THIS REGISTER TREATED IT AS ONE.
  * Added 2026-12-25 after the owner pointed out, correctly, that "marketing is
@@ -241,6 +258,90 @@ const CLAIMS = [
         + 'number in front of a permit-holder discredits everything beside it.',
   },
   {
+    id: 'pricing.category_ranges_2027',
+    published: false,   // ⚠️ migration 020 must NOT run until this is true
+    text: 'Furniture-grade vanity price ranges by size: 24-30in '
+        + '$1,500-$3,000; 36-48in $2,000-$4,000; 60in double '
+        + '$3,000-$5,500; 72in double $3,500-$7,000; oversize or '
+        + 'specialty finish $6,000-$12,000. Catalogue span $2,000-$10,000.',
+    surfaces: ['/inspiration/bathroom-vanity-cost-guide',
+               '/inspiration/luxury-bathroom-vanity'],
+    status: 'drafted',
+    receipt: null,
+    note: '⚠️ I DERIVED THESE, NOBODY CONFIRMED THEM. That is the whole '
+        + 'reason this entry exists and why published is false. '
+        + 'BVO_GOOGLE_ADS_KEYWORD_PLAN.md §2.1 records a $2,000-$10,000 '
+        + 'catalogue span (owner-reviewed) and per-size AOV from $2,302 '
+        + 'at 30in to $5,225 at 72in double. The ranges above are MY '
+        + 'brackets around those averages. An average is not a range, and '
+        + 'nothing has verified that the bottom or top of each bracket '
+        + 'matches a real SKU. '
+        + 'The cost guide exists to be trusted about money. One wrong '
+        + 'figure there discredits the other nine and the page it sits '
+        + 'on, so these must be checked against live MAP pricing before '
+        + 'migration 020 runs. '
+        + 'DELIBERATELY ABSENT from both pages: our AOV and our gross '
+        + 'margin. An AOV is our number, a range is the customer\'s, and '
+        + 'publishing either hands a competitor our economics — the same '
+        + 'reasoning that moved the public demand chart from units to '
+        + 'percentages on 2026-12-28. '
+        + 'The guide is also dated ("in 2027") and says "prices quoted as '
+        + 'of January 2027", which is the difference between a figure '
+        + 'that aged and a figure that was wrong. Re-check each January '
+        + 'or drop the year.',
+  },
+  {
+    id: 'product.cabinet_construction',
+    published: true,    // live 2026-12-28 on the solid-wood priming page
+    text: 'Dovetail drawers, solid wood bracing and blocks with pocket screws.',
+    surfaces: ['/inspiration/solid-wood-bathroom-vanity'],
+    status: 'owner_stated',
+    receipt: null,
+    note: 'Owner-supplied, 2026-12-28, then confirmed as covering the entire '
+        + 'range in the same session: "All of our cabinets have dovetail '
+        + 'drawers and solid wood bracing and blocks with pocket screws." '
+        + 'SCOPE IS ALL CABINETS — that is the owner\'s own second statement, '
+        + 'not an inference from the first. '
+        + '⚠️ THE MOST FALSIFIABLE CLAIM ON THE SITE. Every other construction '
+        + 'line here is about materials a customer cannot easily audit. This '
+        + 'one names three things anyone can check by opening a drawer and '
+        + 'looking underneath, and it is now stated of every cabinet we sell. '
+        + 'A single model with a stapled butt-joint drawer box makes it false, '
+        + 'and provably so by a customer holding the drawer. '
+        + 'It is also the claim most likely to go stale silently: a vendor can '
+        + 'change a drawer spec between catalogue years without announcing it, '
+        + 'and nothing in the feed carries joinery. Re-confirm it whenever '
+        + 'either vendor revises a line, and before adding a third brand. '
+        + 'No receipt on file — if a spec sheet or vendor statement turns up, '
+        + 'attach it here and move status to documented.',
+  },
+  {
+    id: 'product.solid_wood_frames',
+    published: true,    // live 2026-12-28 on the real-wood guide
+    text: 'Every vanity we carry — James Martin and ER Vanities — is built '
+        + 'on a solid wood frame, whatever the species of the particular '
+        + 'finish.',
+    surfaces: ['/inspiration/solid-wood-bathroom-vanity'],
+    status: 'owner_stated',
+    receipt: null,
+    note: 'Confirmed by the owner 2026-12-28: "All of the ER and James Martin '
+        + 'vanities are made with solid wood frames. Regardless of the species '
+        + 'of wood." '
+        + '⚠️ SCOPED TO THE FRAME, AND THE SCOPE IS THE WHOLE POINT. This is '
+        + 'NOT "100% solid wood", NOT "all solid wood", and NOT a claim about '
+        + 'drawer boxes, back panels or drawer bottoms, which are normally '
+        + 'plywood in furniture-grade bathroom cabinetry and are better for '
+        + 'being so. The page this appears on teaches the reader four tests '
+        + 'for exactly those parts, so an over-broad version here would be '
+        + 'contradicted by the paragraph above it — the fastest way to lose a '
+        + 'reader who is actually checking. '
+        + 'It holds only while the vanity line-up is those two brands. A third '
+        + 'vanity brand makes the word "every" false on the day it is listed, '
+        + 'so this claim has to be revisited with any brand addition. '
+        + 'No construction specification is held in the codebase; the basis is '
+        + 'the owner\'s knowledge of the two product lines.',
+  },
+  {
     id: 'expertise.buyers_served_12000',
     published: true,    // live 2026-12-28 on the vendor-choice hub
     text: 'Collectively, we have served over 12,000 bathroom remodeling buyers.',
@@ -364,6 +465,11 @@ function unreceipted() {
   return CLAIMS.filter(c => c.status === 'owner_stated');
 }
 
+/** Written but unverified, and not live. Reported, never blocking. */
+function drafted() {
+  return CLAIMS.filter(c => c.status === 'drafted');
+}
+
 module.exports = {
-  CLAIMS, GUARDED_PHRASES, NEVER_PUBLISHABLE, byId, blocking, unreceipted,
+  CLAIMS, GUARDED_PHRASES, NEVER_PUBLISHABLE, byId, blocking, unreceipted, drafted,
 };

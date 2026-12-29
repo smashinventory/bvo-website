@@ -39,9 +39,33 @@ const CATEGORIES = [
       'real-wood-bathroom-vanity-guide',
       'bathroom-vanity-top-material-guide',
       'vanity-faucet-drilling-guide',
+      'narrow-shallow-bathroom-vanity-guide',
+      'one-sink-or-two',
       /* how-to-choose-a-bathroom-vanity and bathroom-vanity-buying-guide
          belong here by subject but are left in "Buying Guides" below — a
          slug in two groups renders the same card twice on the hub. */
+    ],
+  },
+  {
+    /* ── The opinion pages (migration 020) ──────────────────────
+       Separated from "Before You Buy" on purpose. Those answer "will
+       this fit"; these answer "am I being sold to", which is a
+       different anxiety and a different moment. They are the §4.1 PAA
+       tree: which brand, how much, are they any good.
+
+       ⚠️ luxury-bathroom-vanity and solid-wood-bathroom-vanity are NOT
+       in this file, in this group or any other. They are paid landing
+       pages, deliberately orphaned from the hub per the owner's
+       instruction that an LP be "only accessed by the ad or by organic
+       search results". The warning at the top of this block about
+       guides missing from the hub does not apply to them — they are the
+       two documented exceptions. Do not "fix" them by adding them here;
+       see the headers of migrations 019 and 020. */
+    label: 'Straight Answers',
+    slugs: [
+      'best-bathroom-vanity-brands',
+      'bathroom-vanity-cost-guide',
+      'james-martin-vanities-review',
     ],
   },
   {
@@ -197,6 +221,36 @@ const _COLOR_FAMILY_MAP = [
   ['green-bathroom',    'green'],
   ['two-tone-bathroom', null],
 ];
+
+/* ── Per-slug showcase overrides ──────────────────────────────
+   The showcase is a four-product strip on all 50 guides, with a
+   "View All <label> Vanities" button. That is right for a guide
+   whose job is to teach: the strip is a courtesy, not the point.
+
+   A priming page is the opposite — the products ARE the point, and
+   the reader arrived ready to look rather than ready to read. This
+   map is how one slug gets a longer strip and its own button text
+   WITHOUT moving the default and changing 49 pages nobody asked
+   about. Keyed by exact slug, not prefix, deliberately: a prefix
+   would catch future guides silently.
+
+   count    — how many products in the strip (default 4)
+   label    — overrides the heading noun (default from _SHOP_LABELS)
+   allLabel — overrides the footer button text (default "View All …")  */
+const _SHOWCASE_OVERRIDES = {
+  'solid-wood-bathroom-vanity': {
+    count:    9,
+    label:    'Solid Wood',
+    allLabel: 'See more models',
+  },
+  'luxury-bathroom-vanity': {
+    count:    9,
+    label:    'Luxury',
+    allLabel: 'See more models',
+  },
+};
+const _SHOWCASE_DEFAULT_COUNT = 4;
+const _SHOWCASE_MAX_COUNT     = 12;   // cap: the strip is a strip, not a collection
 
 // Maps slug prefixes to a human-readable shop label used in the showcase heading.
 const _SHOP_LABELS = {
@@ -373,6 +427,27 @@ exports.guide = async (req, res) => {
       });
     }
 
+    /* ── {{contact_hours}} SUBSTITUTION ───────────────────────────
+       Added 2026-12-28. The same token pagesController fills for CMS
+       pages — see the long note there for why the hours are a token and
+       not typed copy (two disagreeing copies once meant a customer could
+       call at 4pm on a Saturday and reach nobody).
+
+       It is duplicated here rather than shared because the value, not
+       the four lines of substitution, is the thing that must have one
+       source: both read settings.global.contact_hours, so changing that
+       setting still moves every surface together.
+
+       This runs BEFORE wordCount so the reading estimate counts the
+       rendered sentence, and before render so no guide can print the raw
+       braces to a customer. Still deliberately one token — adding a
+       second makes this a template language fed by an admin textarea. */
+    if (page.content && page.content.includes('{{contact_hours}}')) {
+      const _hours = (res.locals.settings && res.locals.settings.global
+                   && res.locals.settings.global.contact_hours) || '';
+      page.content = page.content.split('{{contact_hours}}').join(_hours);
+    }
+
     // Estimate reading time (~200 wpm)
     const wordCount = (page.content || '').replace(/<[^>]+>/g, ' ').trim().split(/\s+/).filter(Boolean).length;
     page.readTime   = Math.max(1, Math.round(wordCount / 200));
@@ -438,8 +513,18 @@ exports.guide = async (req, res) => {
       [related] = await bvoPool.query(_relatedSql('sort_order ASC, id ASC'), [page.id]);
     }
 
-    // Product showcase — 4 products filtered by slug-derived color family (or featured)
-    const { colorFamily, shopLabel } = _slugToShopMeta(slug);
+    // Product showcase — filtered by slug-derived color family (or featured).
+    // Count, heading noun and button text are overridable per slug; see
+    // _SHOWCASE_OVERRIDES. Everything not listed there keeps the old behaviour.
+    const _meta = _slugToShopMeta(slug);
+    const colorFamily = _meta.colorFamily;
+    const _ovr = _SHOWCASE_OVERRIDES[slug] || {};
+    const shopLabel = _ovr.label || _meta.shopLabel;
+    const shopAllLabel = _ovr.allLabel || null;
+    const _shopCount = Math.min(
+      Math.max(parseInt(_ovr.count, 10) || _SHOWCASE_DEFAULT_COUNT, 1),
+      _SHOWCASE_MAX_COUNT
+    );
     const match = _slugToProductMatch(slug);
     let shopProducts = [];
     try {
@@ -494,7 +579,11 @@ exports.guide = async (req, res) => {
          ${joins.join('\n         ')}
          WHERE ${where.join(' AND ')}
          ORDER BY COALESCE(p.demand_score, 0) DESC, p.is_featured DESC, p.id ASC
-         LIMIT 4`,
+         /* _shopCount is interpolated, not bound. It is safe because it was
+            parseInt'd and clamped to 1.._SHOWCASE_MAX_COUNT above and comes
+            from a hard-coded map, never from the request. Do not copy this
+            pattern for any value a user can reach. */
+         LIMIT ${_shopCount}`,
         params
       );
       shopProducts = rows.map(p => ({
@@ -637,6 +726,7 @@ exports.guide = async (req, res) => {
       related,
       shopProducts,
       shopLabel,
+      shopAllLabel,
       shopCollectionUrl,
     });
   } catch (err) {

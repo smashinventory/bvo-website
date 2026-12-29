@@ -35,7 +35,7 @@ function ok(cond, label) {
   else { fail++; console.log(red('FAIL') + '  ' + label); }
 }
 
-const VALID_STATUS = new Set(['substantiated', 'owner_stated', 'unsubstantiated', 'contradicted', 'puffery']);
+const VALID_STATUS = new Set(['substantiated', 'owner_stated', 'unsubstantiated', 'contradicted', 'puffery', 'drafted']);
 
 // ── 1. the register is shaped like a register ───────────────────────────────
 ok(Array.isArray(reg.CLAIMS) && reg.CLAIMS.length > 0, 'CLAIMS is a non-empty array');
@@ -61,7 +61,17 @@ for (const c of reg.CLAIMS) {
      surfaces and a published one must have at least one, so the flag cannot
      be used to hide a live claim from the register. */
   if (c.published === false) {
-    ok(Array.isArray(c.surfaces) && c.surfaces.length === 0,
+    /* 'drafted' is the exception, and naming the surface is the point of it.
+       The rule above exists so `published: false` cannot hide a LIVE claim
+       from the register — a claim with no surfaces is a claim nobody can
+       check. A drafted claim is copy written and waiting on verification,
+       and recording which page it is destined for is what lets the owner
+       find it and what lets the push script refuse to ship that page. The
+       hard rule that keeps this honest lives below: drafted may never be
+       published. Both together mean "we know where this goes, and it is
+       not there yet". */
+    ok(c.status === 'drafted' ||
+       (Array.isArray(c.surfaces) && c.surfaces.length === 0),
        `${id}: registered ahead of publication, so names no surfaces`);
     ok(typeof c.note === 'string' && c.note.length > 40,
        `${id}: unpublished claims carry a note saying what must stay true`);
@@ -91,6 +101,14 @@ ok(blocking.every(c => c.status === 'unsubstantiated' || c.status === 'contradic
    'blocking() returns only unsubstantiated/contradicted claims');
 ok(reg.unreceipted().every(c => c.status === 'owner_stated'),
    'unreceipted() returns only owner-stated claims');
+
+/* ⚠️ THE ONE RULE THAT MAKES 'drafted' SAFE. The status means "written, not
+   live, not yet verified". If a drafted claim is also published, it is an
+   unverified claim in front of a customer wearing a label that says it is
+   fine. That is strictly worse than having no 'drafted' status at all, so
+   this is a hard failure, not a report. */
+ok((reg.drafted ? reg.drafted() : []).every(c => c.published !== true),
+   "no 'drafted' claim is published");
 
 // the predicate must be live, not a hardcoded list
 const probe = { id: '__probe__', text: 'probe claim text here', surfaces: ['x'],
@@ -304,6 +322,10 @@ ok(!reg.GUARDED_PHRASES.includes('__never_appears__'),
 
 // ── 4. the actual verdict ───────────────────────────────────────────────────
 console.log('');
+for (const c of (reg.drafted ? reg.drafted() : [])) {
+  console.log(yel('DRAFTED') + `  ${c.id} — written, NOT live, awaiting verification`);
+  for (const s of (c.surfaces || [])) console.log(`             surface: ${s}`);
+}
 for (const c of reg.unreceipted()) {
   console.log(yel('OWNER-STATED') + `  ${c.id} — no document behind this yet`);
 }
