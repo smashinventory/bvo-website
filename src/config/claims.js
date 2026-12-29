@@ -220,10 +220,10 @@ const CLAIMS = [
      stops being true, that copy has to come down with it. */
   {
     id: 'expertise.staff_includes_ex_trade',
-    published: false,   // registered ahead of the copy; see the gate's note
+    published: true,    // live 2026-12-28 on the vendor-choice hub
     text: 'Our team includes former builders and contractors who know the '
         + 'building codes.',
-    surfaces: [],   // not yet published anywhere — registered ahead of the copy
+    surfaces: ['/pages/why-buy-from-bvo'],
     status: 'owner_stated',
     receipt: null,
     note: 'Confirmed by the owner 2026-12-28. No personnel record is held in '
@@ -242,9 +242,9 @@ const CLAIMS = [
   },
   {
     id: 'expertise.buyers_served_12000',
-    published: false,   // registered ahead of the copy; see the gate's note
+    published: true,    // live 2026-12-28 on the vendor-choice hub
     text: 'Collectively, we have served over 12,000 bathroom remodeling buyers.',
-    surfaces: [],   // not yet published anywhere — registered ahead of the copy
+    surfaces: ['/pages/why-buy-from-bvo'],
     status: 'owner_stated',
     receipt: null,
     note: 'Confirmed by the owner 2026-12-28 as "collectively over 12,000". '

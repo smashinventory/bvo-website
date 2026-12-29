@@ -283,6 +283,32 @@ exports.publicPage = async (req, res) => {
 
     const siteUrl = require('../utils/siteUrl').base();
 
+    /* ── {{contact_hours}} SUBSTITUTION — added 2026-12-28 ─────────────
+       CMS page copy is a second place the service hours could be written
+       down, and themeSettings.js records what happened the last time two
+       copies existed: product.ejs said Mon–Sat 9am–5:30pm, the Contact Us
+       page said Mon–Fri 9am–5pm, and a customer could read the first,
+       call at 4pm on a Saturday, and reach nobody. The owner settled it on
+       2026-11-23 and gate_structured_data.js now asserts the prose form
+       and the machine-readable form agree.
+
+       A page author typing the hours into /pages/why-buy-from-bvo would
+       reopen exactly that. So the hours are a token the server fills from
+       the one setting: change settings.global.contact_hours and every
+       surface moves together, including this one.
+
+       Deliberately ONE token, not a template language. The moment this
+       becomes "render arbitrary settings into page HTML" it is an
+       injection surface fed by an admin textarea. Add a second token only
+       with the same argument this one had to make. */
+    const _hours = (res.locals.settings && res.locals.settings.global
+                 && res.locals.settings.global.contact_hours) || '';
+    if (page.content && page.content.includes('{{contact_hours}}')) {
+      /* No hours configured: drop the sentence's token rather than print
+         an empty gap or the raw braces to a customer. */
+      page.content = page.content.split('{{contact_hours}}').join(_hours);
+    }
+
     res.render('pages/cms-page', {
       layout:       'layouts/main',
       pageTitle:    page.meta_title || `${page.title} | BathroomVanitiesOutlet.com`,
