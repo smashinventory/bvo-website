@@ -1995,6 +1995,55 @@
   </div><!-- /listing-main -->
 </div><!-- /listing-layout -->
 
+<%# §2.4(ii) objection module — build-plan 3.2.
+    BELOW the grid, deliberately: someone who arrived on "60 inch double
+    sink vanity" wants to see vanities first. The module answers the fears
+    they did not type, and it answers them where a scroll reaches it.
+
+    Renders only when the controller passed blocks, which happens only on
+    a filter landing page. The partial itself no-ops on an empty value, so
+    there is no second guard here. %>
+<% if (typeof objectionBlocks !== 'undefined' && objectionBlocks && objectionBlocks.length) { %>
+<%# ⚠️ INLINE, FOR THE REASON DOCUMENTED AT LINE ~223 OF THIS FILE.
+    This CSS was written into site3.css first and it would have reached
+    NOTHING: main.ejs keeps site3 off collections deliberately, to save
+    37KB of blocking CSS on the page we most want fast, and collection.ejs
+    is not among the 15 views that request it. The layout file even
+    carries a warning about this exact mistake from 2026-10-21. Caught
+    before it shipped, the second time.
+
+    site-bundle.css was the other candidate and is worse: measured
+    2026-10-21, the documented rebuild no longer reproduces the live file,
+    so appending to it risks silently deleting live hero CSS.
+
+    So: inline, on one page, ~1KB, no extra request, gated behind the same
+    condition as the markup so non-landing collections carry none of it.
+    Nonce required — CSP blocks unsigned style elements. %>
+<style nonce="<%= cspNonce %>">
+.bvo-objections{max-width:1100px;margin:48px auto 8px;padding:0 20px}
+.bvo-objections__head{font-size:1.35rem;margin:0 0 20px;color:#1b2434}
+.bvo-objections__grid{display:grid;grid-template-columns:1fr 1fr;gap:26px 40px}
+.bvo-objections__item{min-width:0}
+.bvo-objections__title{font-size:1rem;margin:0 0 6px;color:#1b2434;line-height:1.35}
+.bvo-objections__body{font-size:.92rem;line-height:1.6;color:#4a4f58}
+.bvo-objections__body p{margin:0 0 8px}
+.bvo-objections__body p:last-child{margin-bottom:0}
+.bvo-objections__body a{color:#2d4a7a;text-decoration:underline}
+/* The expert block leads and is the only one a big box cannot answer, so
+   it spans the full width with a rule under it rather than sitting as one
+   of six equal tiles. */
+.bvo-objections__item--expert{grid-column:1/-1;border-bottom:1px solid #e3e6ea;padding-bottom:22px}
+.bvo-objections__item--expert .bvo-objections__title{font-size:1.1rem}
+@media (max-width:760px){
+  .bvo-objections{margin-top:36px}
+  /* One column on a phone. Two columns of body copy at this width is
+     unreadable, and a fear the reader cannot read is not answered. */
+  .bvo-objections__grid{grid-template-columns:1fr;gap:22px}
+}
+</style>
+<% } %>
+<%- include('../partials/objection-block') %>
+
 <%# Site-wide share bar. ONE definition in views/partials/social-share.ejs.
     Appended at the foot of the page here; product.ejs and
     inspiration-guide.ejs include it inline instead, where it sits in a

@@ -1,0 +1,37 @@
+<%#
+  objection-block.ejs — build-plan 3.2, keyword plan §2.4(ii).
+
+  ONE module, included on every landing page, reordered per page rather
+  than rewritten. The copy is NOT here: it lives in
+  src/config/objectionBlock.js so a gate can read every word of it. This
+  file is layout only.
+
+  Included from collection.ejs with a plain include — no locals passed,
+  because `objectionBlocks` is already on the render payload. (An example
+  include tag is NOT written out here: its closing bracket would end this
+  comment early, which is exactly how the first version of this file
+  failed to compile.)
+
+  `objectionBlocks` comes from the controller, already resolved and with
+  {{contact_hours}} substituted. The partial does no substitution of its
+  own — one place does that, the same rule the vendor hub follows.
+
+  Renders nothing at all when the controller passed nothing. A half-built
+  reassurance module is worse than none.
+%>
+<% if (typeof objectionBlocks !== 'undefined' && Array.isArray(objectionBlocks) && objectionBlocks.length) { %>
+<section class="bvo-objections" aria-labelledby="bvo-objections-h">
+  <h2 id="bvo-objections-h" class="bvo-objections__head">Before you order</h2>
+  <div class="bvo-objections__grid">
+    <% objectionBlocks.forEach(function (b) { %>
+      <div class="bvo-objections__item bvo-objections__item--<%= b.key %>">
+        <h3 class="bvo-objections__title"><%= b.title %></h3>
+        <%# Body is HTML from the config module — author-controlled, never
+            user input, and it carries the proof links that make each claim
+            evidence rather than assertion (§8.4). %>
+        <div class="bvo-objections__body"><%- b.body %></div>
+      </div>
+    <% }); %>
+  </div>
+</section>
+<% } %>

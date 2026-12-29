@@ -53,6 +53,7 @@ const pathFilters                                       = require('../config/pat
    the copy can be reviewed and gated without reading controller logic. */
 const filterLandingPages                                = require('../config/filterLandingPages');
 const filterLanding                                     = require('../utils/filterLanding');
+const objectionBlock                                    = require('../config/objectionBlock');
 const jmvReviewService                                  = require('../services/jmvReviewService');
 
 /* ── Color family hex lookup: family_key → hex / border ──────────── */
@@ -988,6 +989,12 @@ exports.show = async (req, res, next) => {
 
       return res.render('pages/collection', {
         sd,
+        /* §2.4(ii) objection module. Threaded HERE and in the general
+           path below. This branch returns 573 lines before that one, so
+           anything added only there never runs for a model-group
+           collection — the exact bug the sink pages hit on 2026-12-28.
+           See objectionBlock.forRender's header. */
+        objectionBlocks: objectionBlock.forRender(res, mgLanding),
         /* mgLanding threaded through all four, mirroring the product path.
            When null every value below is byte-identical to what this branch
            served before, which is the no-op guarantee for the other
@@ -1780,6 +1787,7 @@ exports.show = async (req, res, next) => {
                               : (category.meta_desc || category.description || ''),
       canonicalUrl: effectiveCanonical,
       landing:      _landing,
+      objectionBlocks: objectionBlock.forRender(res, _landing),
       modelCopy:    _modelCopy,
       jmvReview:    _jmvReview,
       modelSeo:     _modelSeo,
