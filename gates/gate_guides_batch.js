@@ -238,19 +238,33 @@ for (const p of PAGES) {
 check(dead.length === 0, 'all internal guide links resolve',
   `dead internal link(s): ${JSON.stringify(dead)}`);
 
-/* ── 8. The price figures are not pretending to be verified ── */
-console.log('\n8. Unverified price ranges are declared as such');
+/* ── 8. The price figures are backed by whoever stands behind them ── */
+console.log('\n8. Published price ranges carry a named source');
 /* THE POINT OF THIS CHECK: the cost guide is the only page in the batch
    carrying dollar figures, and I derived them from AOV averages rather
-   than being told them. The register entry is the record of that, and it
-   must stay unpublished until someone checks against live MAP pricing. */
+   than being told them. The register entry is the record of that.
+   The owner accepted the figures on 2026-12-29, so the entry moved from
+   drafted/unpublished to owner_stated/published. What the gate now
+   enforces is that it cannot be published on nobody's word: a published
+   price claim needs a status that names a source AND a receipt recording
+   who said it. Flipping published to true while leaving receipt null —
+   the exact shortcut that makes a register worthless — fails here. */
 check(/pricing\.category_ranges_2027/.test(claims),
   'price ranges are registered as a claim',
   'the cost guide carries dollar figures with no register entry');
 const entry = (claims.match(/id: 'pricing\.category_ranges_2027'[\s\S]*?\n  \},/) || [''])[0];
-check(/status: 'drafted'/.test(entry) && /published: false/.test(entry),
-  "price ranges still marked drafted and unpublished — owner has not confirmed them",
-  'the price-range claim is no longer drafted/unpublished: either it was verified (good — say so in the note and change status) or it was flipped without checking');
+const pricePublished = /published: true/.test(entry);
+check(/status: '(owner_stated|substantiated)'/.test(entry) === pricePublished,
+  'price-range status and published flag agree',
+  'the price-range claim is published without an owner_stated/substantiated status, or carries one without being published');
+check(!pricePublished || /receipt: '/.test(entry),
+  'published price ranges name who confirmed them',
+  'the price-range claim is published with receipt: null — no record of who stood behind the figures');
+/* It must never be upgraded past what was actually done. The owner said
+   the brackets were acceptable; nobody has checked them against MAP. */
+check(!/status: 'substantiated'/.test(entry),
+  'price ranges not overstated as substantiated',
+  "price ranges marked substantiated — that needs a MAP price list, not an owner's say-so");
 /* Our own economics must never reach a customer page. */
 for (const p of PAGES) {
   check(!/gross margin|\bAOV\b|average order value/i.test(cut[p.slug]),

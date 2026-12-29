@@ -259,27 +259,30 @@ const CLAIMS = [
   },
   {
     id: 'pricing.category_ranges_2027',
-    published: false,   // ⚠️ migration 020 must NOT run until this is true
+    published: true,    // live on both pages since migration 020 (2026-12-29)
     text: 'Furniture-grade vanity price ranges by size: 24-30in '
         + '$1,500-$3,000; 36-48in $2,000-$4,000; 60in double '
         + '$3,000-$5,500; 72in double $3,500-$7,000; oversize or '
         + 'specialty finish $6,000-$12,000. Catalogue span $2,000-$10,000.',
     surfaces: ['/inspiration/bathroom-vanity-cost-guide',
                '/inspiration/luxury-bathroom-vanity'],
-    status: 'drafted',
-    receipt: null,
-    note: '⚠️ I DERIVED THESE, NOBODY CONFIRMED THEM. That is the whole '
-        + 'reason this entry exists and why published is false. '
+    status: 'owner_stated',
+    receipt: 'Owner confirmed in chat, 2026-12-29: "I am okay with your '
+           + 'price ranges." Asked and answered after the ranges had been '
+           + 'read in full on both pages.',
+    note: 'ORIGIN: I derived these, the owner then accepted them. '
         + 'BVO_GOOGLE_ADS_KEYWORD_PLAN.md §2.1 records a $2,000-$10,000 '
         + 'catalogue span (owner-reviewed) and per-size AOV from $2,302 '
         + 'at 30in to $5,225 at 72in double. The ranges above are MY '
-        + 'brackets around those averages. An average is not a range, and '
-        + 'nothing has verified that the bottom or top of each bracket '
-        + 'matches a real SKU. '
-        + 'The cost guide exists to be trusted about money. One wrong '
-        + 'figure there discredits the other nine and the page it sits '
-        + 'on, so these must be checked against live MAP pricing before '
-        + 'migration 020 runs. '
+        + 'brackets around those averages — an average is not a range. '
+        + 'So this is owner_stated, NOT substantiated: no SKU-level check '
+        + 'has confirmed that the bottom or top of each bracket matches a '
+        + 'real product at MAP. If someone later wants it substantiated, '
+        + 'the receipt is a MAP price list, not this entry. '
+        + 'SEQUENCE, recorded honestly: migration 020 ran on 2026-12-29 '
+        + 'while this was still drafted and unpublished, so the figures '
+        + 'were live for a short window before the owner confirmed them. '
+        + 'The confirmation closed the gap; the ordering was still wrong. '
         + 'DELIBERATELY ABSENT from both pages: our AOV and our gross '
         + 'margin. An AOV is our number, a range is the customer\'s, and '
         + 'publishing either hands a competitor our economics — the same '

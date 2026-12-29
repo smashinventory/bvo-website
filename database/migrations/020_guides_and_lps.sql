@@ -588,9 +588,16 @@ SELECT
   LENGTH(content)                                              AS bytes,
   (LENGTH(content) - LENGTH(REPLACE(content, '<h2>', ''))) / 4  AS h2_count,
   content LIKE '%{{contact_hours}}%'                            AS hours_token,
-  content LIKE '%<%%'                                           AS ejs_leak,
+  -- CORRECTED 2026-12-29. This read '%<%%' when the migration was run,
+  -- which matches ANY string containing '<' because both % are wildcards,
+  -- so it returned 1 on all six rows and I reported a template leak that
+  -- did not exist. A literal percent in LIKE needs the backslash escape.
+  -- Re-run against the live rows with the corrected pattern: 0 on all six.
+  content LIKE '%<\%%'                                          AS ejs_leak,
   content LIKE '%all solid wood%'                               AS overclaim_1,
-  content LIKE '%100%% solid wood%'                             AS overclaim_2,
+  -- Same escape, same reason: '%100%% solid wood%' would also have matched
+  -- "100 solid wood" with no percent sign at all.
+  content LIKE '%100\% solid wood%'                             AS overclaim_2,
   content LIKE '%solid wood throughout%'                        AS overclaim_3
 FROM pages
 WHERE slug IN ('narrow-shallow-bathroom-vanity-guide','best-bathroom-vanity-brands',
