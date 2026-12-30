@@ -53,6 +53,16 @@
         within it, and a second H1 would undo the single-H1 rule the header
         comment above exists to protect.
 
+        The H2 carries the FULL keyword, not just the model name. It read
+        "...about the Brittany vanity" until 2026-12-30 — model and the
+        singular noun, but no maker — so the brand words appeared only in
+        the H1 and the URL. modelSeo.phrase is the same string the H1 and
+        <title> are built from, lower-cased for mid-sentence use, so all
+        three stay in step from one source. modelSeo is non-null whenever
+        modelCopy is (the controller gates it on modelCopy), but the
+        fallback keeps the old wording rather than rendering a gap if that
+        ever stops being true.
+
         Paragraphs are split on blank lines and ESCAPED on output. The copy
         is editorial text written through the Models admin, not markup —
         rendering it unescaped would turn that editor into an HTML
@@ -60,7 +70,7 @@
         needs tags. %>
     <% if (typeof modelCopy !== 'undefined' && modelCopy && modelCopy.description) { %>
     <section class="model-copy">
-      <h2 class="model-copy-title">What people love about the <%= modelCopy.model_name %> vanity</h2>
+      <h2 class="model-copy-title">What people love about the <%= (typeof modelSeo !== 'undefined' && modelSeo && modelSeo.phrase) ? modelSeo.phrase : (modelCopy.model_name + ' vanity') %></h2>
       <% String(modelCopy.description).split(/\n\s*\n/).forEach(function (para) {
            var p = para.trim();
            if (!p) return; %>

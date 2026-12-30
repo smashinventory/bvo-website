@@ -1722,13 +1722,35 @@ exports.show = async (req, res, next) => {
        not in the lookup table, and this falls back to the old behaviour
        rather than inventing a URL that may 404.
 
-       Title and H1 are `<Brand> <Model>`. Both brand names already end in
-       "Vanities" ("James Martin Vanities", "ER Vanities"), so appending
-       the word again would read "ER Vanities Bristol Vanities". Taking the
-       brand as-is keeps the keyword without the stutter and needs no
-       special-casing per brand. */
+       Title and H1 are `<Maker> <Model> Vanity` — SINGULAR, ending in the
+       word the keyword uses.
+
+       Until 2026-12-30 this was `<Brand> <Model>`, taking the brand as-is
+       to avoid the "ER Vanities Bristol Vanities" stutter. That reads
+       fine, but it put only the PLURAL on the page: "James Martin
+       Vanities Brittany". Google tokenises "vanities" and "vanity"
+       separately — the same rule that stops a negative keyword catching
+       plurals — so every paid term we target ("james martin brittany
+       vanity") was a partial title/H1 match on all 45 model pages, which
+       correlates with a lower Ad Relevance and Landing Page Experience in
+       the Quality Score Checker report.
+
+       Stripping the brand's trailing "Vanities" first gives the singular
+       without the stutter: "James Martin Brittany Vanity", which is also
+       exactly the pinned ad headline (28 chars, inside the 30 limit).
+
+       `label` is the single source for the H1, the <title>, the visible
+       breadcrumb and the JSON-LD BreadcrumbList leaf, so they cannot
+       drift apart. `phrase` is the same string with a lower-case "vanity"
+       for use mid-sentence in the body H2.
+
+       Falls back to the brand unchanged when stripping would leave
+       nothing, so a brand named only "Vanities" cannot produce a label
+       that opens with the model name. */
     const _modelSeo = _modelCopy ? (() => {
-      const label = `${_modelCopy.brand} ${_modelCopy.model_name}`.trim();
+      const maker = String(_modelCopy.brand).replace(/\s*vanities\s*$/i, '').trim()
+                 || String(_modelCopy.brand).trim();
+      const label = `${maker} ${_modelCopy.model_name} Vanity`.replace(/\s+/g, ' ').trim();
 
       /* Meta description from the body copy. Collapsed to one line, cut at
          a word boundary, ellipsis appended. ~155 chars is where Google
@@ -1744,6 +1766,7 @@ exports.show = async (req, res, next) => {
       const p = pathFilters.modelPath(_modelCopy.model_name, _modelCopy.brand);
       return {
         label,
+        phrase:    `${maker} ${_modelCopy.model_name} vanity`.replace(/\s+/g, ' ').trim(),
         title:     `${label} | BathroomVanitiesOutlet.com`,
         meta,
         canonical: p ? `${siteUrl}${p}` : null,
