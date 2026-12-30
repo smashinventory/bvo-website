@@ -326,7 +326,47 @@ Each of these is real, none earns its keep right now:
 | HSTS | Defence-in-depth; cards are Stripe-hosted, cookies already `secure` |
 | Two H1s on contact-us | Cosmetic |
 | axios + semver bumps | Routine; fold into the next deploy |
-| `xlsx` prototype pollution | **No npm fix exists.** Accept and document, or move to the SheetJS CDN build — a decision, not a task |
+| `xlsx` prototype pollution | **DECIDED — see below** |
+
+## DECISION: xlsx 0.18.5 prototype pollution — accept and document
+
+Taken 2026-12-29.
+
+**The exposure.** `xlsx` 0.18.5 carries a high-severity prototype pollution
+advisory with **no fix available on npm** — SheetJS left the npm registry and
+publishes fixed builds only from its own CDN. `npm audit fix` cannot resolve it
+and never will.
+
+**Where it runs.** Five importers (`importJamesMartinFeed`,
+`importHuntingtonBrass`, `jmvMovementRollup`, `wcMovementRollup`, `syncJMFeed`)
+and `adminController`'s upload path.
+
+**Why accepting is reasonable here:**
+
+- Every input is either a vendor feed from James Martin / Huntington Brass, or
+  a file an authenticated admin uploaded. There is **no public upload path into
+  xlsx** — the trade upload goes through `sharp`, not this.
+- Exploiting it requires a crafted workbook. For the feeds that means
+  compromising the vendor's file first; at that point the feed itself is the
+  bigger problem.
+- The jobs run in the Node process, not in a browser, so there is no XSS leg.
+
+**Why the alternative is not obviously better.** Moving to the SheetJS CDN
+build swaps a known, bounded, documented exposure for a **supply-chain change**
+— fetching a dependency from outside the registry, outside `npm audit`, outside
+lockfile verification, into the process that writes the product catalogue. That
+is a real risk traded for a theoretical one.
+
+**So: accept, and make the acceptance visible rather than silent.**
+
+**Revisit if any of these becomes true:**
+
+1. SheetJS returns to npm, or a maintained fork is published there
+2. An xlsx upload path is exposed to anyone who is not an admin
+3. The advisory is upgraded to critical, or a working exploit is published
+4. A vendor feed is ever fetched from a URL that is not the vendor's own host
+
+Nothing to do today. This is a decision with a trigger list, not a backlog item.
 
 ---
 
