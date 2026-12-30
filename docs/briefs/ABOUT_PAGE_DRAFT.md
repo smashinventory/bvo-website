@@ -4,7 +4,7 @@
 
 Paste into **/admin/pages → About Us**. Back up the current page first.
 
-**One thing to fill in:** `[FOUNDER NAME]` appears three times. 1B.2 says
+**Founder name resolved 2026-12-29** from /admin/authors (author id 1): Sam Nazer, Founder. 1B.2 said
 *"I am open to naming"* but the name was never given, so it is a placeholder rather than a guess.
 
 ---
@@ -24,7 +24,7 @@ Here is what we bring to that.
 
 ## Expertise
 
-[FOUNDER NAME] has been in construction services and retail since 1999, with eleven of those years
+Sam Nazer has been in construction services and retail since 1999, with eleven of those years
 spent running bathroom remodeling showrooms — the kind where people walk in with a tape measure
 and a photo on their phone, and leave with something that fits.
 
@@ -65,7 +65,7 @@ after something breaks.
 
 ## Character
 
-We are a small team that answers the phone. [FOUNDER NAME] is a real person whose name is on this,
+We are a small team that answers the phone. Sam Nazer is a real person whose name is on this,
 not a brand voice.
 
 We will not be the cheapest listing you find today, and we are not trying to be. What we will be
@@ -108,7 +108,7 @@ doesn't, including stone tops, and we will tell you before you order rather than
 
 ## Notes for whoever pastes this
 
-- Replace `[FOUNDER NAME]` in three places — Expertise, Character twice.
+- ~~Replace the founder placeholder~~ DONE 2026-12-29 — Sam Nazer, from the Authors record.
 - **Do not name the other business anywhere on this page.** §1.4 of the positioning plan: the
   person may be named, the showroom entity may not. `gate_entity_segregation` enforces this on
   templates, but this page lives in the database where the gate cannot reach.

@@ -328,6 +328,20 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
         v=53 (2026-12-15) coupon field on the cart — .cart-coupon*,
                           .summary-savings--coupon. Same placement rule as
                           v=52: site.css AND the bundle, never site3.
+        v=55 (2026-12-26) design-session entry points — .ds-cta-wrap,
+                          .ds-inline*, .ds-point. Shipped with c60341f
+                          ("Design session: the page was live and nothing
+                          linked to it").
+                          ⚠️ RECORDED LATE, on 2026-12-29. The ?v= was
+                          bumped to 55 and the CSS shipped, so returning
+                          visitors were served correctly — the cache-bust
+                          worked. What was missed was bundle-version.json
+                          and this line, which left gate_bundle_cache_bust
+                          red for three days. The gate was right: it cannot
+                          tell "bumped but unrecorded" from "changed without
+                          a bump", so it fails on both. Re-record BOTH when
+                          you bump, or the next person inherits a red gate
+                          and no way to know which case they are in.
         v=54 (2026-12-16) .co-sum-coupon[hidden]{display:none}.
                           ⚠️ A LIVE BUG, not a tweak. The checkout summary
                           rows get display:flex from .co-sum-row — which

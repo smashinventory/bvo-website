@@ -263,8 +263,27 @@
     <div class="gallery-main" id="gallery-main"
          role="button" tabindex="0" aria-label="View full-size image"
          data-pdp="open">
+      <%/* ⚠️ RESIZED ON PURPOSE, measured 2026-12-29. The masters are 3500x3500
+            and 308 KB; this box is never wider than ~600 CSS px. Served raw it
+            was a 16x overdraw on the LCP element of the highest-traffic
+            template — 308 KB vs 19 KB at ?width=800.
+
+            The thumbnails below already did this (?width=160). Only the main
+            image was missed, which is why it never looked like a bug: the page
+            is fine on wifi and Bunny edge-caches it.
+
+            ⚠️ THE LIGHTBOX MUST KEEP THE NATIVE FILE. Zoom reads data-full on
+            the thumbnails (see the lb-img handler), never this src. Do not
+            "tidy" that into one shared URL — zoom is the one place the 3500px
+            master earns its bytes. */%>
       <img class="gallery-main-img" id="gallery-main-img"
-           src="<%= (_imgs[0]||{}).url||'' %>"
+           src="<%= ((_imgs[0]||{}).url||'') %><%= (_imgs[0]||{}).url ? '?width=1200' : '' %>"
+           srcset="<%= (_imgs[0]||{}).url
+                     ? (_imgs[0].url + '?width=600 600w, ' +
+                        _imgs[0].url + '?width=900 900w, ' +
+                        _imgs[0].url + '?width=1200 1200w')
+                     : '' %>"
+           sizes="(max-width: 900px) 100vw, 600px"
            alt="<%= (_imgs[0]||{}).alt_text || product.name %>"
            loading="eager" draggable="false">
       <% if (product.badge && _badgeLabel[product.badge]) { %>
@@ -383,7 +402,19 @@
     function select(idx) {
       _active = idx;
       var el = document.getElementById('gallery-main-img');
-      if (el) { el.src = _allImgs[idx].url; el.alt = _allImgs[idx].alt; }
+      /* Must rebuild BOTH src and srcset, and in that order. Setting src
+         alone leaves the previous image's srcset in place, and the browser
+         picks from srcset over src — so the main image would silently keep
+         showing the first photo on every thumbnail click. Matches the
+         server-rendered ladder above; the lightbox still uses data-full. */
+      if (el) {
+        var u = _allImgs[idx].url;
+        el.src    = u ? u + '?width=1200' : '';
+        el.srcset = u ? (u + '?width=600 600w, ' +
+                         u + '?width=900 900w, ' +
+                         u + '?width=1200 1200w') : '';
+        el.alt    = _allImgs[idx].alt;
+      }
       document.querySelectorAll('.gallery-thumb').forEach(function(t, i) {
         t.classList.toggle('is-active', i === idx);
       });
