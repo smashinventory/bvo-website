@@ -576,6 +576,49 @@ const _siteName  = (settings && settings.global) ? (settings.global.site_name ||
   </script>
   <% } %>
 
+  <%/* ── GOOGLE ADS CONVERSION TAG ───────────────────────────────────
+       AW-447517768, account 463-040-4539. Added 2026-12-29.
+
+       ⚠️ WHY THIS IS A SEPARATE BLOCK AND NOT A SECOND LINE IN THE GA4
+       BLOCK ABOVE. The GA4 config is deliberately ungated: analytics
+       runs for everyone. An AW- destination is ADVERTISING, and the
+       privacy policy promises that an opted-out visitor gets neither
+       the Meta pixel nor the Google Ads tag. Appending
+       gtag('config','AW-…') to the ungated line would break that
+       promise on a page that is legally operative text. The guard below
+       is what keeps it true. See src/services/adPrivacy.js and
+       docs/briefs/PRIVACY_POLICY_GOOGLE_ADS_DRAFT.md.
+
+       Google offered to attach this account to the existing
+       G-PLBNP2YD9K container with no code change at all. That was
+       declined for the same reason: that container loads for everyone.
+
+       LOADS ITS OWN gtag.js WHEN GA4 IS ABSENT. Normally the GA4 block
+       above has already loaded it and this is just a second config on
+       the same library. But GA4 can be switched off by unsetting
+       GA4_ID, and an ad tag that silently stops working because an
+       analytics id was removed is the kind of coupling nobody
+       remembers. The loader below is skipped when gtag already exists.
+
+       ENHANCED CONVERSIONS is enabled account-side on the Google Tag
+       method, so the tag auto-detects user-provided data from the page.
+       No in-page code is required for it here. */%>
+  <% if (typeof googleAdsId !== 'undefined' && googleAdsId
+         && !(typeof adOptOut !== 'undefined' && adOptOut)) { %>
+  <script nonce="<%= cspNonce %>">
+  window.dataLayer=window.dataLayer||[];
+  if(typeof gtag!=="function"){function gtag(){dataLayer.push(arguments);}window.gtag=gtag;gtag('js',new Date());}
+  gtag('config','<%= googleAdsId %>');
+  if(!document.querySelector('script[src*="googletagmanager.com/gtag/js"]')){
+    (function(){
+      var s=document.createElement('script');
+      s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=<%= googleAdsId %>';
+      document.head.appendChild(s);
+    })();
+  }
+  </script>
+  <% } %>
+
   <!-- Meta Pixel -->
   <%/* BVO's own Meta pixel (1499344253267498, owned by Smash Inventory
        Solutions), added 2026-10-30. Meta's stock snippet, verbatim apart

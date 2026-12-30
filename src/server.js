@@ -235,6 +235,15 @@ const CSP_DIRECTIVES = {
                    // documented companion host for the same feature.
                    'https://www.google.com',
                    'https://*.g.doubleclick.net',
+                   /* ⚠️ THE GOOGLE ADS CONVERSION PING GOES HERE, and it is
+                      NOT covered by the two hosts above. googleadservices.com
+                      is a separate host from google.com and from
+                      *.g.doubleclick.net, so omitting it fails exactly the way
+                      the Meta pixel did on 2026-10-30: the tag loads, the page
+                      looks perfect, and every conversion dies silently with
+                      nothing in the UI to suggest it. Added 2026-12-29 with
+                      AW-447517768. */
+                   'https://www.googleadservices.com',
                    'https://widget.tidio.co',
                    /* Stripe (2026-09-25, replacing Authorize.net).
                       Stripe.js posts the payment confirmation here. One host
@@ -928,6 +937,21 @@ app.use((req, res, next) => {
      the /privacy-choices cookie). See src/services/adPrivacy.js. */
   res.locals.metaPixelId = process.env.META_PIXEL_ID || '';
   res.locals.adOptOut    = require('./services/adPrivacy').status(req).optedOut;
+  /* Google Ads conversion tag — added 2026-12-29, account 463-040-4539.
+     Env-guarded like the tags above, and ⚠️ UNLIKE GA4 it is suppressed
+     for an opted-out visitor. GA4 is measurement and runs for everyone;
+     an AW- destination is advertising and must honour the same opt-out
+     the Meta pixel does. The privacy policy promises exactly that, so
+     this is the line that keeps the promise true — see
+     docs/briefs/PRIVACY_POLICY_GOOGLE_ADS_DRAFT.md.
+
+     The two labels are env values, not literals, for the same reason the
+     measurement ids are: a label is account configuration, and the
+     booking label was not yet in hand when this shipped. An unset label
+     renders no send for that conversion rather than a broken one. */
+  res.locals.googleAdsId          = process.env.GOOGLE_ADS_ID          || '';
+  res.locals.googleAdsLabelOrder  = process.env.GOOGLE_ADS_LABEL_ORDER || '';
+  res.locals.googleAdsLabelBooking= process.env.GOOGLE_ADS_LABEL_BOOKING || '';
   res.locals.tidioKey   = process.env.TIDIO_PUBLIC_KEY || '';
   res.locals.gmcId      = process.env.GMC_MERCHANT_ID  || '';
   /* Hosts the admin hotlink warning treats as ours. Exposed from

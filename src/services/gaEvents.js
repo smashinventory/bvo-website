@@ -78,6 +78,49 @@ function flush(req) {
       return m ? `_bvoFb(${safeJson(m.name)},${safeJson(m.params)},${safeJson(m.opts)});` : '';
     }).join('');
 
+    /* ── Google Ads conversions (added 2026-12-29, AW-447517768) ──────
+       The SAME queued payload, sent a third time — to Google Ads.
+
+       ⚠️ GATED ON THE AD OPT-OUT, UNLIKE THE GA4 CALLS ABOVE. GA4 is
+       measurement and runs for everyone; an AW- send is advertising.
+       The layout already refuses to render the AW config for an
+       opted-out visitor, so in practice gtag would have no AW
+       destination and this would be inert — but relying on that would
+       make the promise depend on two files agreeing. Checked here too,
+       deliberately belt-and-braces, because this is the line the
+       privacy policy makes a commitment about.
+
+       VALUE IS A THIRD OF THE ORDER, per the owner's instruction of
+       2026-12-29. ⚠️ SO GOOGLE'S ROAS COLUMN IS NOT REVENUE ROAS: a
+       reported 300% is 900% on revenue. Any ROAS target must be set at
+       a third of the real figure it is meant to express. The appointment
+       carries no value here at all — its $107 lives on the conversion
+       action in Google Ads, because it is a marketing estimate rather
+       than something this code can know. */
+    const awId      = process.env.GOOGLE_ADS_ID || '';
+    const awOptedOut = (() => {
+      try { return require('./adPrivacy').status(req).optedOut; }
+      catch (_) { return true; }   /* unknown = do not send */
+    })();
+    const AW_LABEL = {
+      purchase:               process.env.GOOGLE_ADS_LABEL_ORDER   || '',
+      design_session_booked:  process.env.GOOGLE_ADS_LABEL_BOOKING || '',
+    };
+    const awCalls = (!awId || awOptedOut) ? '' : q.map(e => {
+      const label = AW_LABEL[e.n];
+      if (!label) return '';            /* no label configured = no send */
+      const p = e.p || {};
+      const payload = { send_to: `${awId}/${label}` };
+      if (e.n === 'purchase') {
+        payload.value    = Math.round((Number(p.value) || 0) / 3 * 100) / 100;
+        payload.currency = p.currency || 'USD';
+      }
+      /* Dedup key — the order number or the booking reference. Without it
+         a refreshed success page counts the sale twice. */
+      if (p.transaction_id) payload.transaction_id = String(p.transaction_id);
+      return `_bvoAw(${safeJson(payload)});`;
+    }).join('');
+
     /* gtag when it exists; otherwise the GTM dataLayer shape. Neither is
        assumed to be present - a blocked tag must not throw in the page.
 
@@ -91,7 +134,10 @@ function flush(req) {
            '}catch(e){}}' +
            'function _bvoFb(n,p,o){try{' +
              'if(typeof fbq==="function"){fbq("track",n,p,o||{});}' +
-           '}catch(e){}}' + calls + metaCalls;
+           '}catch(e){}}' +
+           'function _bvoAw(p){try{' +
+             'if(typeof gtag==="function"){gtag("event","conversion",p);}' +
+           '}catch(e){}}' + calls + metaCalls + awCalls;
   } catch (_) {
     return '';
   }

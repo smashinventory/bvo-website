@@ -26,6 +26,10 @@ const brevo   = require('../services/brevoService');
    bans a second copy, and it caught this file on first run — see a0cb0a3, where
    four files had copied the host back in and the environments silently split. */
 const siteUrl = require('../utils/siteUrl');
+/* Conversion signals for a booked session — see step 8 in submit(). Both
+   fail soft by their own design; neither can break a booking. */
+const siteEvents = require('../services/siteEvents');
+const gaEvents   = require('../services/gaEvents');
 const { takeFlash } = require('../utils/flash');
 const { safeQuery } = require('../db/query')('sessions');
 
@@ -219,6 +223,37 @@ exports.submit = async (req, res, next) => {
     notify(ref, { name, email, phone, startsAt, bathroom, size, timeframe, notes, photos,
                   meeting_provider: mode.provider, meeting_url: mode.url })
       .catch(e => console.error('[sessions] notify failed for', ref, e.message));
+
+    /* ── 8. Conversion signals ──────────────────────────────────────────
+       Added 2026-12-29. A booked design session is one of the two PRIMARY
+       conversions in Google Ads (the other is Purchase) — see
+       BVO_GOOGLE_ADS_KEYWORD_PLAN §8 and the owner's instruction of
+       2026-12-29 to treat it as "a solid primary conversion."
+
+       ⚠️ RECORDED AFTER THE INSERT, NEVER BEFORE. The row above is the
+       booking. Anything that throws on the way here has already failed
+       the customer, and counting a conversion for it would mean paying
+       Google for appointments that do not exist.
+
+       TWO RECORDERS, ON PURPOSE:
+         siteEvents  — server-side, cannot be ad-blocked, and is what the
+                       admin funnel reads. This is the honest count.
+         gaEvents    — queued, flushed on the NEXT render, which is the
+                       /thanks page this redirect lands on. That is the
+                       mechanism gaEvents was built for (see its header)
+                       and it is what reaches GA4 and Google Ads.
+
+       The $107 value is NOT set here. It lives on the conversion action
+       in Google Ads, because it is a marketing estimate (1/8 of AOV, the
+       owner's ratio, 2026-12-29) rather than anything this code knows.
+       Putting it here would scatter one number across two systems. */
+    siteEvents.record(req, 'design_session_booked', { qty: 1 });
+    gaEvents.queue(req, 'design_session_booked', {
+      currency:       'USD',
+      /* The booking reference, so a refreshed /thanks page cannot be
+         counted twice — same role transaction_id plays for purchase. */
+      transaction_id: ref,
+    });
 
     return res.redirect(`${back}/thanks?ref=${encodeURIComponent(ref)}`);
   } catch (err) { next(err); }
