@@ -65,6 +65,21 @@ check(/sizes=/.test(mainTag),
   'the main image declares sizes',
   'without sizes the browser assumes 100vw and picks the largest candidate');
 
+/* ⚠️ THE DESKTOP SLOT MUST BE RELATIVE, NOT A FIXED px. This is the exact
+   mistake that shipped on 2026-12-29: sizes said "600px" while the gallery
+   column measured 1022px at a 1878px viewport. The browser obeyed, picked
+   the 600 rung, and painted a 600px image into a 1022px box — smaller
+   files and visibly softer product photos, which is worse than the
+   oversized master it replaced. The column is a fraction of a fluid grid,
+   so the slot has to be expressed in vw and kept in step with the layout.
+   A px value here is a number somebody guessed. */
+const sizesAttr = (mainTag.match(/sizes="([^"]*)"/) || ['',''])[1];
+const desktopSlot = sizesAttr.split(',').pop().trim();
+check(/vw$/.test(desktopSlot),
+  'the desktop sizes slot is relative (vw), not a guessed pixel width',
+  'desktop slot is "' + desktopSlot + '" — measure the gallery column and '
+  + 'express it as vw, or the browser will under-pick and upscale');
+
 const widths = [...mainTag.matchAll(/\?width=(\d+)\s+\d+w/g)].map(m => +m[1]);
 check(widths.length >= 3,
   'the ladder has at least three candidates (' + widths.length + ')');
@@ -73,7 +88,11 @@ check(widths.every(w => w <= 1600),
   'a rung above 1600 defeats the point — found ' + widths.join(', '));
 
 /* ── 2. The JS swap must rebuild srcset, not just src ──────────────────── */
-const selectFn = (src.match(/function select\(idx\)[\s\S]{0,900}?\n    \}/) || [''])[0];
+/* ⚠️ Window must comfortably exceed the function body. At {0,900} this
+   silently stopped mid-function the moment a fourth srcset rung was added,
+   and reported three checks failing on a correct file. Anchor on the next
+   function instead of guessing a character budget. */
+const selectFn = (src.match(/function select\(idx\)[\s\S]*?function showMore/) || [''])[0];
 
 check(/\.src\s*=/.test(selectFn),
   'select() sets src');

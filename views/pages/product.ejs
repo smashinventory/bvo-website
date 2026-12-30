@@ -276,14 +276,24 @@
             the thumbnails (see the lb-img handler), never this src. Do not
             "tidy" that into one shared URL — zoom is the one place the 3500px
             master earns its bytes. */%>
+      <%/* ⚠️ sizes IS MEASURED, NOT GUESSED. First attempt said "600px" for
+            desktop. Measured on the live page at a 1878px viewport the
+            gallery column is 1022px — the grid is 1021.74px / 681.16px, so
+            this column is ~55vw. With 600px declared the browser correctly
+            picked the 600 rung and painted a 600px image into a 1022px box:
+            smaller files, visibly softer product photos. Worse than the
+            problem being fixed.
+            If the gallery column's width ever changes, re-measure and change
+            this number with it. */%>
       <img class="gallery-main-img" id="gallery-main-img"
            src="<%= ((_imgs[0]||{}).url||'') %><%= (_imgs[0]||{}).url ? '?width=1200' : '' %>"
            srcset="<%= (_imgs[0]||{}).url
                      ? (_imgs[0].url + '?width=600 600w, ' +
                         _imgs[0].url + '?width=900 900w, ' +
-                        _imgs[0].url + '?width=1200 1200w')
+                        _imgs[0].url + '?width=1200 1200w, ' +
+                        _imgs[0].url + '?width=1600 1600w')
                      : '' %>"
-           sizes="(max-width: 900px) 100vw, 600px"
+           sizes="(max-width: 900px) 100vw, 55vw"
            alt="<%= (_imgs[0]||{}).alt_text || product.name %>"
            loading="eager" draggable="false">
       <% if (product.badge && _badgeLabel[product.badge]) { %>
@@ -412,7 +422,8 @@
         el.src    = u ? u + '?width=1200' : '';
         el.srcset = u ? (u + '?width=600 600w, ' +
                          u + '?width=900 900w, ' +
-                         u + '?width=1200 1200w') : '';
+                         u + '?width=1200 1200w, ' +
+                         u + '?width=1600 1600w') : '';
         el.alt    = _allImgs[idx].alt;
       }
       document.querySelectorAll('.gallery-thumb').forEach(function(t, i) {
