@@ -237,27 +237,59 @@ const _COLOR_FAMILY_MAP = [
 
    count    — how many products in the strip (default 4)
    label    — overrides the heading noun (default from _SHOP_LABELS)
-   allLabel — overrides the footer button text (default "View All …")  */
+   allLabel — overrides the footer button text (default "View All …")
+   types    — restrict products.product_type (default: no restriction)
+
+   ── WHY `types` EXISTS, FOUND LIVE 2027-01-02 ──
+   The showcase query matches width and sink_count and nothing else, so
+   on /inspiration/60-inch-double-sink-vanity it returned nine
+   COUNTERTOPS — "60in Double Top, 3 CM White Zeus Silestone w/ Sink",
+   $1,465 — under a heading reading "60 Inch Double Sink Bathroom
+   Vanities", on a page whose own copy says most land between $3,000 and
+   $5,500. A 60in double top is 60 inches wide and has two sink
+   cutouts, so it matches every filter the query had, and it outranks
+   the cabinets on demand_score, so it took all nine slots.
+   Nothing looked broken: the strip was full.
+
+   The gate could not have caught this. It reads code; this is a
+   property of the data. It was found by fetching the live page and
+   reading the product names.
+
+   ── WHY PER-SLUG AND NOT A DEFAULT ──
+   The same argument as `count` directly above: the default governs 49
+   other guides nobody asked about. A style guide showing a matching
+   countertop is at worst odd; on a paid landing page it is a message
+   mismatch the ad is paying for. So the restriction goes on the four
+   ad destinations, and the wider question — whether the other 49 should
+   carry it too — is the owner's to decide, not mine to slip in.
+   ⚠️ These two strings are products.product_type verbatim, and they are
+   the same two src/config/pathFilters.js maps its `sink` facet onto.
+   They are not invented here; if they ever change, change them there. */
+const _VANITY_WITH_TOP = ['Single Sink Vanity With Top', 'Double Sink Vanity With Top'];
 const _SHOWCASE_OVERRIDES = {
   'solid-wood-bathroom-vanity': {
     count:    9,
     label:    'Solid Wood',
     allLabel: 'See more models',
+    types:    _VANITY_WITH_TOP,
   },
   'luxury-bathroom-vanity': {
     count:    9,
     label:    'Luxury',
     allLabel: 'See more models',
+    types:    _VANITY_WITH_TOP,
   },
   '60-inch-double-sink-vanity': {
     count:    9,
     label:    '60 Inch Double Sink',
     allLabel: 'See more models',
+    types:    _VANITY_WITH_TOP,
   },
   '72-inch-double-sink-vanity': {
     count:    9,
     label:    '72 Inch Double Sink',
     allLabel: 'See more models',
+    types:    _VANITY_WITH_TOP,
   },
 };
 
@@ -605,6 +637,15 @@ exports.guide = async (req, res) => {
       const where  = ['p.is_active = 1'];
       const params = [];
       const joins  = [];
+
+      /* Product type, when the slug's override names one. Absent on the
+         49 guides that do not set it, so their strip is unchanged.
+         See _SHOWCASE_OVERRIDES for why a 60in countertop matched every
+         other filter on a page selling 60in cabinets. */
+      if (Array.isArray(_ovr.types) && _ovr.types.length) {
+        where.push(`p.product_type IN (${_ovr.types.map(() => '?').join(',')})`);
+        params.push(..._ovr.types);
+      }
 
       if (match.colorFamily) { where.push('LOWER(p.color_family) LIKE ?'); params.push(`%${match.colorFamily}%`); }
       if (match.widthMin != null) { where.push('p.width_in >= ?'); params.push(match.widthMin); }

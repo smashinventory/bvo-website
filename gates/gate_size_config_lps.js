@@ -131,6 +131,40 @@ for (const slug of SIZE_LPS) {
      `${slug}: button reads "See more models"`);
 }
 
+/* ── 3b. the strip shows VANITIES, not countertops ───────────────────
+   Found live 2027-01-02, after this gate had already passed: the
+   60in page returned nine "60in Double Top ... w/ Sink" countertops,
+   because a 60in double top is 60 inches wide, has two sink cutouts,
+   and outranks the cabinets on demand_score. Every filter the query
+   had, it matched.
+
+   This section is the gate admitting what it cannot do. Asserting the
+   restriction is PRESENT is a code check and belongs here. Asserting
+   the nine products are actually cabinets is a DATA check, and no
+   amount of reading this file will do it — it needs the live page.
+   That step is in the push script's checklist, deliberately. */
+for (const slug of PAID_LPS) {
+  ok(new RegExp(`'${slug}':\\s*\\{[^}]*types:\\s*_VANITY_WITH_TOP`).test(ctrl),
+     `${slug}: showcase restricted to vanity product types`);
+}
+ok(/const _VANITY_WITH_TOP\s*=\s*\['Single Sink Vanity With Top', 'Double Sink Vanity With Top'\]/.test(ctrl),
+   'the two type strings are products.product_type verbatim');
+ok(/p\.product_type IN \(/.test(ctrl),
+   'the query actually applies the type restriction');
+ok(/Array\.isArray\(_ovr\.types\) && _ovr\.types\.length/.test(ctrl),
+   'the restriction is guarded, so the 49 other guides are unchanged');
+
+/* The same two strings must be the ones pathFilters maps its sink facet
+   onto. Two hand-maintained copies of a product_type string is how one
+   of them goes stale and a page silently empties. */
+const pf = require(path.join(ROOT, 'src/config/pathFilters'));
+const pfSink = require(path.join(ROOT, 'src/config/pathFilters'))
+  && fs.readFileSync(path.join(ROOT, 'src/config/pathFilters.js'), 'utf8');
+for (const t of ['Single Sink Vanity With Top', 'Double Sink Vanity With Top']) {
+  ok(pfSink.includes(`'${t}'`), `pathFilters still knows the type "${t}"`);
+}
+void pf;
+
 /* ── 4. the objection module renders on all four paid LPs ───────────── */
 section('4. objection module');
 

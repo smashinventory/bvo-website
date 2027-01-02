@@ -102,6 +102,17 @@ mutate "$MIG" \
   "s/INSERT IGNORE INTO pages\\n  \\(slug, title, content, meta_title, meta_desc, og_image, is_visible, sort_order, page_type\\)\\nVALUES\\n\\('60-inch/UPDATE pages SET sort_order = 1 WHERE slug = 'luxury-bathroom-vanity';\\nINSERT IGNORE INTO pages\\n  (slug, title, content, meta_title, meta_desc, og_image, is_visible, sort_order, page_type)\\nVALUES\\n('60-inch/" \
   "blast radius: migration starts UPDATEing pages"
 
+# 11 — the countertop bug: type restriction dropped from a paid LP.
+#      This is the one the gate could not see until 2027-01-02.
+mutate "$CTRL" \
+  's/types:    _VANITY_WITH_TOP,\n//' \
+  "showcase: a paid LP loses its vanity type restriction"
+
+# 12 — the restriction is declared but never reaches the SQL.
+mutate "$CTRL" \
+  's/p\.product_type IN/p.producttype IN/' \
+  "showcase: type restriction declared but not applied to the query"
+
 echo
 echo "restored files are identical to the originals:"
 leaked=0
