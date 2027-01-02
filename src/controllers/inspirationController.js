@@ -17,6 +17,7 @@ const { STYLE }   = require('../config/filterLandingPages');
 const authors    = require('./authorsController');
 const sd         = require('../utils/structuredData');
 const { finishDemand } = require('../utils/jmvDemand');
+const objectionBlock   = require('../config/objectionBlock');
 
 /* ── Category groupings for hub page display ──────────────────── */
 const CATEGORIES = [
@@ -248,6 +249,53 @@ const _SHOWCASE_OVERRIDES = {
     label:    'Luxury',
     allLabel: 'See more models',
   },
+  '60-inch-double-sink-vanity': {
+    count:    9,
+    label:    '60 Inch Double Sink',
+    allLabel: 'See more models',
+  },
+  '72-inch-double-sink-vanity': {
+    count:    9,
+    label:    '72 Inch Double Sink',
+    allLabel: 'See more models',
+  },
+};
+
+/* ── The paid landing pages ───────────────────────────────────
+   Four slugs, and every one of them is an ad destination that is
+   deliberately absent from the hub and from every menu. They are
+   listed here for one reason: keyword plan §8.5a, gate item 3 —
+   "the objection block is live on every paid LP".
+
+   ── WHY THIS LIST AND NOT A FLAG ON THE ROW ──
+   objectionBlock.forRender() returns null unless it is handed a
+   landing record, which is the guard that keeps six reassurance
+   panels off /collections/bathroom-vanities — a browse, not a
+   decision. A guide is the same case: someone reading the depth
+   guide is three weeks from buying and does not need the freight
+   terms under it. So the module goes on the four pages where the
+   reader arrived on a commercial term with money in hand, and
+   nowhere else. An is_visible-style column on `pages` would put
+   that decision in the CMS, where no gate can read it.
+
+   ── KEYED BY EXACT SLUG, DELIBERATELY ──
+   A prefix would catch future guides silently, which is the same
+   mistake _SHOWCASE_OVERRIDES avoids directly above.
+
+   Value is the per-page block ORDER. objectionBlock.resolve()
+   forces `expert` first and `construction` last whatever is asked
+   for, so these only choose the middle — which of the remaining
+   fears that keyword is really carrying, per §2.4. */
+const _PAID_LP_OBJECTIONS = {
+  /* Construction proof is the page's own argument, so the module
+     leads into fit and freight instead of repeating it. */
+  'solid-wood-bathroom-vanity': ['expert', 'fit', 'delivery', 'damage', 'cost', 'construction'],
+  'luxury-bathroom-vanity':     ['expert', 'cost', 'delivery', 'damage', 'fit', 'construction'],
+  /* A measured wall is the whole premise of both size pages, and
+     "will a 300-pound cabinet this wide get to my bathroom" is the
+     fear immediately behind it. Fit, then freight. */
+  '60-inch-double-sink-vanity': ['expert', 'fit', 'delivery', 'damage', 'cost', 'construction'],
+  '72-inch-double-sink-vanity': ['expert', 'fit', 'delivery', 'damage', 'cost', 'construction'],
 };
 const _SHOWCASE_DEFAULT_COUNT = 4;
 const _SHOWCASE_MAX_COUNT     = 12;   // cap: the strip is a strip, not a collection
@@ -350,8 +398,16 @@ function _slugToProductMatch(slug) {
   if (slug.startsWith('small-'))  m.widthMax = 36;
   if (slug.startsWith('master-')) m.widthMin = 60;
 
-  if (slug.startsWith('double-sink-')) m.sinkCount = 2;
-  if (slug.startsWith('single-sink-')) m.sinkCount = 1;
+  /* ⚠️ ANCHORED AT EITHER END, NOT JUST THE START.
+     The original pair matched a prefix only, which is right for
+     "double-sink-vanity-ideas" and wrong for the paid size pages:
+     "60-inch-double-sink-vanity" leads with the width, so a
+     startsWith test leaves sinkCount null and the nine-product
+     showcase fills with single-sink 60s under a headline that
+     promises doubles. Found before launch; it would have been
+     invisible afterwards, because the strip would still be full. */
+  if (/(^|-)double-sink(-|$)/.test(slug)) m.sinkCount = 2;
+  if (/(^|-)single-sink(-|$)/.test(slug)) m.sinkCount = 1;
 
   return m;
 }
@@ -728,6 +784,15 @@ exports.guide = async (req, res) => {
       shopLabel,
       shopAllLabel,
       shopCollectionUrl,
+      /* §2.4(ii) objection module. Null on all 50 guides and on any
+         page not in _PAID_LP_OBJECTIONS, and the partial renders
+         nothing at all when it is null. The second argument is the
+         "is this a landing page" guard forRender() requires; it is
+         the presence of an order, not a database record, because
+         these four pages ARE the landing-page list. */
+      objectionBlocks: _PAID_LP_OBJECTIONS[page.slug]
+        ? objectionBlock.forRender(res, true, _PAID_LP_OBJECTIONS[page.slug])
+        : null,
     });
   } catch (err) {
     console.error('[inspirationController] guide:', err.message);

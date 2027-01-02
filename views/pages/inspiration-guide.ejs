@@ -312,6 +312,47 @@
       </aside>
     </div>
 
+    <%# §2.4(ii) objection module — keyword plan §8.5a gate item 3,
+        "the objection block is live on every paid LP".
+
+        Full width, below the two-column layout and above the related
+        strip: it answers the fears of someone who arrived on a
+        commercial term, so it belongs after the argument and before
+        the reader is offered somewhere else to go.
+
+        `objectionBlocks` is null on all 50 guides — inspirationController
+        only populates it for the four slugs in _PAID_LP_OBJECTIONS — and
+        the partial renders nothing when it is null, so this adds exactly
+        zero bytes to every other page.
+
+        The CSS is inline and inside the same guard for the reason
+        site3.css is shared by 50 pages: this block exists on four of
+        them. It is a copy of the rules in collection.ejs, which is the
+        other consumer of the same partial; they are duplicated rather
+        than extracted because two inline copies of 20 lines is cheaper
+        to reason about than a third stylesheet, and the partial is the
+        single source of the markup either way. %>
+    <% if (typeof objectionBlocks !== 'undefined' && objectionBlocks && objectionBlocks.length) { %>
+    <style>
+.bvo-objections{max-width:1100px;margin:48px auto 8px;padding:0 20px}
+.bvo-objections__head{font-size:1.35rem;margin:0 0 20px;color:#1b2434}
+.bvo-objections__grid{display:grid;grid-template-columns:1fr 1fr;gap:26px 40px}
+.bvo-objections__item{min-width:0}
+.bvo-objections__title{font-size:1rem;margin:0 0 6px;color:#1b2434;line-height:1.35}
+.bvo-objections__body{font-size:.92rem;line-height:1.6;color:#4a4f58}
+.bvo-objections__body p{margin:0 0 8px}
+.bvo-objections__body p:last-child{margin-bottom:0}
+.bvo-objections__body a{color:#2d4a7a;text-decoration:underline}
+.bvo-objections__item--expert{grid-column:1/-1;border-bottom:1px solid #e3e6ea;padding-bottom:22px}
+.bvo-objections__item--expert .bvo-objections__title{font-size:1.1rem}
+@media (max-width:860px){
+  .bvo-objections{margin-top:36px}
+  .bvo-objections__grid{grid-template-columns:1fr;gap:22px}
+}
+    </style>
+    <%- include('../partials/objection-block') %>
+    <% } %>
+
     <%/* Related guides strip */%>
     <% if (related && related.length > 0) { %>
     <section class="inspo-related">
